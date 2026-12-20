@@ -303,3 +303,28 @@ dl { margin: 0; }
 
 #toast { position: fixed; left: 50%; bottom: 76px; transform: translateX(-50%); z-index: 40; background: #dedccb; color: #131914; padding: 7px 16px; font-size: 13px; border-radius: 2px; font-family: var(--f-go); white-space: nowrap; }
 #toast[hidden] { display: none; }
+
+/* ---------- 編集とカスタムスタート ---------- */
+.choice.three { grid-template-columns: 1fr 1fr 1fr; }
+.choice.three button { padding: 9px 8px; }
+.erow { display: grid; grid-template-columns: 1fr 132px; gap: 10px; align-items: center; border-bottom: 1px solid var(--rule); padding: 7px 0; font-size: 14px; line-height: 1.4; }
+.erow > span { color: var(--ink); }
+.erow input[type=number], .erow input[type=text], .erow select { width: 100%; font: inherit; font-size: 15px; color: var(--ink); background: var(--panel); border: 1px solid var(--rule); border-radius: 2px; padding: 7px 8px; min-height: 40px; }
+.egrp .erow input[type=number], .egrp .erow input[type=text], .egrp .erow select { background: var(--bg); }
+.erow.wide { grid-template-columns: 1fr; gap: 4px; }
+.erow.wide > span { font-size: 12px; color: var(--sub); }
+.erow.chk { grid-template-columns: 1fr 28px; }
+.erow.chk input { width: 24px; height: 24px; margin: 0; padding: 0; min-height: 0; justify-self: end; accent-color: var(--acc); }
+.egrp { border: 1px solid var(--rule); background: var(--panel); margin-bottom: 8px; border-radius: 2px; }
+.egrp > summary { padding: 10px 12px; cursor: pointer; display: flex; gap: 8px; align-items: baseline; list-style: none; }
+.egrp > summary::-webkit-details-marker { display: none; }
+.egrp > summary::before { content: '＋'; color: var(--sub); flex: none; }
+.egrp[open] > summary::before { content: '－'; }
+.egrp[open] > summary { border-bottom: 1px solid var(--rule); }
+.egrp > summary small { margin-left: auto; color: var(--sub); text-align: right; }
+.egrp > .erow, .egrp > .rb, .egrp > p, .egrp > h4 { margin-left: 12px; margin-right: 12px; }
+.egrp > .rb { margin-bottom: 10px; }
+.egrp h4 { font-size: 12px; color: var(--sub); font-weight: 400; margin-top: 12px; margin-bottom: 0; }
+.seg.six button { font-size: 12.5px; padding: 8px 0; }
+.seg button { white-space: nowrap; }
+.setup .egrp { margin-top: 6px; }

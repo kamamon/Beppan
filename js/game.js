@@ -24,7 +24,7 @@ function fmtDateW(d) { return fmtDate(d) + '（' + DOWN[dow(d)] + '）'; }
 function isWeekend(d) { return dow(d) >= 5; }
 function isWorkSlot() { return !isWeekend(G.day) && G.slot < 2 && !G.leaveToday; }
 
-function mdef(id) { return TEAM_DEF.find(t => t.id === id); }
+function mdef(id) { const t = TEAM_DEF.find(x => x.id === id); return G && G.ed && G.ed.team[id] ? Object.assign({}, t, G.ed.team[id]) : t; }
 function member(id) { return G.team.find(m => m.id === id); }
 function caseById(id) { return G.cases.find(c => c.id === +id); }
 function activeCases() { return G.cases.filter(c => c.st === 'active'); }
@@ -34,7 +34,43 @@ function logAdd(t, k) { G.log.unshift({ d: G.day, s: G.slot, t, k: k || '' }); i
 
 /* ---------- 保存 ---------- */
 function save() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(G)); } catch (e) { /* 保存できない環境では何もしない */ } }
-function load() { try { const s = localStorage.getItem(SAVE_KEY); if (!s) return false; const g = JSON.parse(s); if (!g || g.v !== 1) return false; G = g; return true; } catch (e) { return false; } }
+function load() { try { const s = localStorage.getItem(SAVE_KEY); if (!s) return false; const g = JSON.parse(s); if (!g || g.v !== 1) return false; G = migrate(g); return true; } catch (e) { return false; } }
+
+/* ---------- 規則と名前（編集できる） ---------- */
+function defCfg(hard) { return { nCand: hard ? 4 : 3, maxActive: hard ? 4 : 3, paceLo: hard ? 3 : 4, paceHi: hard ? 5 : 7, spanAdj: hard ? -2 : 0, diffAdj: hard ? 1 : 0, ambAdj: hard ? 1 : 0, failAdj: hard ? 2 : 0, evDecay: 4, story: true, missions: true, label: hard ? '熟練' : '標準' }; }
+function defEd() {
+  const ed = { co: { name: CO.name, dept: CO.dept }, col: {}, orgs: {}, team: {}, shirei: '九条' };
+  for (const k in COLLEAGUES) ed.col[k] = { n: COLLEAGUES[k].n, d: COLLEAGUES[k].d };
+  for (const k in ORGS) ed.orgs[k] = { n: ORGS[k].n, kind: ORGS[k].kind, d: ORGS[k].d };
+  TEAM_DEF.forEach(t => { ed.team[t.id] = { n: t.n, role: t.role, d: t.d }; });
+  return ed;
+}
+function coN() { return G.ed.co.name; }
+function colN(k) { return G.ed.col[k].n; }
+function colS(k) { return G.ed.col[k].n.split(/[ 　]/)[0]; }
+function orgN(k) { return G.ed.orgs[k].n; }
+/* 文中の {boss} {hayama} {co} などを、いまの名前に差し替える */
+function nm(s) { return String(s).replace(/\{(\w+)\}/g, (m, k) => k === 'co' ? G.ed.co.name : k === 'shirei' ? G.ed.shirei : G.ed.col[k] ? colS(k) : G.ed.team[k] ? G.ed.team[k].n.split(/[ 　]/)[0] : m); }
+/* 以前の版で保存した記録を、いまの形に合わせる */
+function migrate(g) {
+  if (!g.cfg) g.cfg = defCfg(!!g.hard);
+  if (g.cfg.missions == null) g.cfg.missions = true;
+  if (g.cfg.evDecay == null) g.cfg.evDecay = 4;
+  const d = defEd();
+  if (!g.ed) g.ed = d;
+  else { ['col', 'orgs', 'team'].forEach(sec => { if (!g.ed[sec]) g.ed[sec] = {}; for (const k in d[sec]) if (!g.ed[sec][k]) g.ed[sec][k] = d[sec][k]; }); if (!g.ed.co) g.ed.co = d.co; if (!g.ed.shirei) g.ed.shirei = d.shirei; }
+  for (const k in ORGS) if (!g.orgs[k]) g.orgs[k] = { str: ORGS[k].hidden ? 1 : 3, know: 0 };
+  const co = g.co;
+  if (!co.tasks) { co.tasks = []; co.tseq = 0; }
+  if (!co.clients) { co.clients = []; co.clseq = 0; }
+  if (!co.crisk) co.crisk = {};
+  if (!co.hay) co.hay = { lv: 1, xp: 0, task: null, delW: 0 };
+  if (co.trainW == null) co.trainW = 0;
+  co.deals.forEach(x => { if (x.risk == null) { x.risk = 0; x.cr = false; x.cr2 = false; x.front = null; x.fk = false; x.terms = 1; x.ringi = x.stg >= 3; x.exp = x.stg >= 4; x.probe = false; x.ctl = 0; } });
+  const bp = g.bp;
+  if (!bp.missions) { bp.missions = []; bp.mseq = 0; bp.nextMis = g.day + 4; bp.safe = 0; }
+  return g;
+}
 function hasSave() { try { return !!localStorage.getItem(SAVE_KEY); } catch (e) { return false; } }
 function wipeSave() { try { localStorage.removeItem(SAVE_KEY); } catch (e) { /* 同上 */ } }
 
@@ -42,13 +78,13 @@ function wipeSave() { try { localStorage.removeItem(SAVE_KEY); } catch (e) { /* 
 function newGame(o) {
   const bg = BACKGROUNDS.find(b => b.id === o.bg) || BACKGROUNDS[0];
   G = {
-    v: 1, name: o.name || '真壁 遼', code: o.code || '鴉', bg: bg.id, hard: !!o.hard, day: 0, slot: 0,
+    v: 1, name: o.name || '真壁 遼', code: o.code || '鴉', bg: bg.id, hard: !!o.hard, cfg: defCfg(!!o.hard), ed: defEd(), day: 0, slot: 0,
     st: { sta: 85, str: 15, exp: 5, sus: 8 },
     sk: { an: 4, hu: 4, sv: 4, te: 3, la: 3, cb: 3, cv: 4 }, xp: { an: 0, hu: 0, sv: 0, te: 0, la: 0, cb: 0, cv: 0 },
-    co: { rank: 0, ev: 50, sales: 0, target: 240, leave: 10, deals: [], rel: { boss: 50, miyoshi: 45, hayama: 50, zaizen: 25 }, acc: {}, skipW: 0, leaveW: 0, socialW: 1, seq: 0, bonus: 0, closed: 0 },
-    bp: { rank: 0, trust: 40, funds: 150, warrants: 1, lastC: 0, lastFund: -7, won: 0, lost: 0, police: 0, mitig: 0 },
+    co: { rank: 0, ev: 50, sales: 0, target: 240, leave: 10, deals: [], rel: { boss: 50, miyoshi: 45, hayama: 50, zaizen: 25 }, acc: {}, skipW: 0, leaveW: 0, socialW: 1, seq: 0, bonus: 0, closed: 0, tasks: [], tseq: 0, clients: [], clseq: 0, crisk: {}, hay: { lv: 1, xp: 0, task: null, delW: 0 }, trainW: 0 },
+    bp: { rank: 0, trust: 40, funds: 150, warrants: 1, lastC: 0, lastFund: -7, won: 0, lost: 0, police: 0, mitig: 0, missions: [], mseq: 0, nextMis: 8, safe: 0 },
     threat: 30,
-    orgs: { ash: { str: 4, know: 0 }, verna: { str: 4, know: 0 }, rinne: { str: 3, know: 0 }, kurogane: { str: 4, know: 0 }, gento: { str: 1, know: 0 } },
+    orgs: { ash: { str: 4, know: 0 }, verna: { str: 4, know: 0 }, rinne: { str: 3, know: 0 }, kurogane: { str: 4, know: 0 }, gento: { str: 1, know: 0 }, soukyu: { str: 4, know: 0 }, zero: { str: 3, know: 0 } },
     team: [], assets: [], aseq: 0, gear: {},
     cases: [], cseq: 0, nextCase: 5,
     today: [null, null, null, null], leaveToday: false, forceOT: false, forceParty: false, trip: null, fieldToday: false, skipToday: false,
@@ -56,10 +92,20 @@ function newGame(o) {
   };
   for (const k in bg.sk) G.sk[k] += bg.sk[k];
   TEAM_DEF.filter(t => t.at === 0).forEach(addMember);
+  if (o.custom) applyCustom(o.custom);
   G.co.deals.push(mkDeal('jp'));
   G.co.deals.push(mkDeal());
-  genCase({ type: 'smuggle', org: 'kurogane', sev: 2, span: 17 });
-  logAdd('着任。表は' + CO.name + 'の主任、裏は別班の班員。');
+  assignTasks(2);
+  firstCase(o.custom);
+  logAdd('着任。表は' + coN() + 'の' + CO_RANK[G.co.rank] + '、裏は別班の' + BP_RANK[G.bp.rank] + '。');
+}
+function firstCase(c) {
+  const keys = Object.keys(ORGS).filter(k => !ORGS[k].hidden && G.orgs[k].str > 0);
+  if (!keys.length) return;
+  let type = c && c.first ? c.first : 'smuggle';
+  let org = keys.includes('kurogane') && ORGS.kurogane.types.includes(type) ? 'kurogane' : keys.find(k => ORGS[k].types.includes(type));
+  if (!org) { org = pick(keys); type = pick(ORGS[org].types); }
+  genCase({ type, org, sev: c ? 0 : 2, span: 17 + G.cfg.spanAdj });
 }
 function addMember(t) { G.team.push({ id: t.id, sk: Object.assign({}, t.sk), fat: 0, task: null, inj: 0 }); }
 
@@ -99,7 +145,7 @@ function fx(e) {
   if (e.trust) ap(G.bp, 'trust', e.trust, '別班の信頼', 0, 100);
   if (e.funds) ap(G.bp, 'funds', e.funds, '工作資金(万円)', 0, 99999);
   if (e.threat) ap(G, 'threat', e.threat, '国家脅威度', 0, 100);
-  if (e.rel) for (const k in e.rel) ap(G.co.rel, k, e.rel[k], COLLEAGUES[k].n.split(' ')[0] + 'との関係', 0, 100);
+  if (e.rel) for (const k in e.rel) ap(G.co.rel, k, e.rel[k], colS(k) + 'との関係', 0, 100);
   return out;
 }
 /* 出来事用の特殊な効果を含めて適用 */
@@ -109,10 +155,15 @@ function fxEx(e) {
   if (e.forceParty) G.forceParty = true;
   if (e.dealBonus) G.co.bonus = 1;
   if (e.newDealAbroad) { const d = mkDeal(pick(Object.keys(CITIES))); G.co.deals.push(d); out.push('新規商談「' + d.n + '」（' + CITIES[d.city] + '）'); }
-  if (e.know) { const ac = activeCases().filter(c => !TYPES[c.type].special); const k = ac.length ? pick(ac).org : pick(['ash', 'verna', 'rinne', 'kurogane']); G.orgs[k].know = clamp(G.orgs[k].know + e.know, 0, 100); out.push(ORGS[k].n + 'の解明度 +' + e.know); }
+  if (e.know) { const ac = activeCases().filter(c => !TYPES[c.type].special); const k = ac.length ? pick(ac).org : pickOrg(); G.orgs[k].know = clamp(G.orgs[k].know + e.know, 0, 100); out.push(orgN(k) + 'の解明度 +' + e.know); }
   if (e.evCase) { const ac = activeCases(); if (ac.length) { const c = pick(ac); c.ev += e.evCase; out.push('「' + c.op + '」の証拠 +' + e.evCase); } }
   if (e.anonIntel) { const ac = activeCases().filter(c => c.leads[0].done); if (ac.length) { const c = pick(ac); addIntel(c, Math.random() < 0.5 ? 'who' : 'where', 'E', { raw: '差出人不明の文面' }); out.push('「' + c.op + '」に未分析の情報が1件'); } }
   if (e.assetRel) { const as = G.assets.filter(a => a.stage === 3); if (as.length) { const a = pick(as); a.rel = clamp(a.rel + e.assetRel, 0, 100); a.lastMeet = G.day; out.push('協力者「' + a.code + '」との関係 ' + sgn(e.assetRel)); } }
+  if (e.task) { addTask(e.task); out.push('業務「' + TASKS.find(t => t.k === e.task).n + '」が加わった'); }
+  if (e.hayXp) hayGain(e.hayXp);
+  if (e.walkin) { const a = mkCand(pick(Object.keys(TAGS))); a.rel = 35; a.double = Math.random() < 0.35; out.push('協力者の候補：' + a.job + '（' + TAGS[a.tag] + '）'); }
+  if (e.sureIntel) { const ac = activeCases().filter(c => c.leads[0].done); if (ac.length) { const c = pick(ac); sureIntel(c, '友好機関の資料'); out.push('「' + c.op + '」に確かな情報が1件'); } }
+  if (e.memberRest) { const m = member(e.memberRest); if (m && !m.inj) { if (m.task && m.task.k === 'lead') { const c = caseById(m.task.cid); if (c) c.leads[m.task.li].busy = null; } m.task = { k: 'rest', left: 8 }; } }
   if (e.teamFat) { G.team.forEach(m => { m.fat = clamp(m.fat + e.teamFat, 0, 100); }); out.push('班員の疲労 ' + sgn(e.teamFat)); }
   return out;
 }
@@ -124,29 +175,20 @@ function mergeRB() {
 }
 function result(t, h, cls) { const r = mergeRB(); Q.push({ t, h: h + (r.length ? '<p class="chg">' + r.join('　') + '</p>' : ''), cls: cls || '' }); }
 
-/* ---------- 商談 ---------- */
-function mkDeal(city) {
-  let c = city;
-  if (!c) c = Math.random() < 0.55 ? pick(Object.keys(CITIES)) : 'jp';
-  const g = pick(GOODS.filter(x => c === 'jp' ? !x.ab : !x.jp));
-  return { id: ++G.co.seq, n: g.n, tag: g.tag, cl: pick(CLIENTS[g.tag][c === 'jp' ? 'jp' : 'ab']), city: c, amt: rnd(4, 14) * 10, stg: 0, dl: G.day + rnd(22, 34), mult: 1 };
-}
-function dealPct(d, o) { let b = 0; if (G.trip && G.trip.city === d.city) b += 15; if (G.co.bonus) b += 10; if (o[1] === 'cv' && d.stg === 1) b += Math.round((G.co.rel.boss - 50) / 3); return selfPct(o[1], o[2], b); }
-
 /* ---------- 案件の生成 ---------- */
 function freeOp() { const f = OPNAMES.filter(n => !G.cases.some(x => x.op === n)); return f.length ? pick(f) : pick(OPNAMES) + '・' + (G.cseq + 1); }
 function genCase(o) {
   o = o || {};
   const org = o.org; const typeKey = o.type || pick(ORGS[org].types); const T = TYPES[typeKey];
-  const nC = T.special && T.sus ? T.sus.length : (G.hard ? 4 : 3);
+  const nC = T.sus ? T.sus.length : G.cfg.nCand;
   const descs = sample(SUS_DESC, nC);
   const sus = T.sus ? T.sus.map(x => ({ n: x.n, d: x.d })) : sample(SUS_NAMES, nC).map((n, i) => ({ n, d: descs[i] }));
-  const tg = (T.special && T.tg.length <= 4 ? T.tg.slice(0, Math.max(nC, T.tg.length > 3 && G.hard ? 4 : 3)) : sample(T.tg, nC)).map(n => ({ n }));
+  const tg = (T.sus ? T.tg.slice() : sample(T.tg, Math.min(nC, T.tg.length))).map(n => ({ n }));
   const sev = o.sev || rnd(T.sev[0], T.sev[1]);
-  const span = o.span || (rnd(13, 17) - (G.hard ? 2 : 0));
+  const span = o.span || (rnd(13, 17) + G.cfg.spanAdj);
   const dl = G.day + span;
   const know = ORGS[org].hidden ? 0 : G.orgs[org].know;
-  const adj = (sev >= 4 ? 1 : 0) + (G.hard ? 1 : 0) - (know >= 60 ? 1 : 0) + (typeKey === 'final' ? 1 : 0);
+  const adj = (sev >= 4 ? 1 : 0) + G.cfg.diffAdj - (know >= 60 ? 1 : 0) + (typeKey === 'final' ? 1 : 0);
   const city = (T.abroad || (!T.special && Math.random() < 0.3)) ? pick(Object.keys(CITIES)) : null;
   const c = {
     id: ++G.cseq, code: 'B-' + String(100 + (G.cseq * 37) % 900), op: freeOp(),
@@ -154,7 +196,7 @@ function genCase(o) {
     who: rnd(0, sus.length - 1), where: rnd(0, tg.length - 1), city,
     leads: [], intel: [], ev: 0, auth: false, st: 'active', delayed: 0, guard: -1, capt: 0, endDay: 0, endTxt: ''
   };
-  c.brief = T.brief.replace('{org}', ORGS[org].n).replace('{city}', city ? CITIES[city] : '');
+  c.brief = T.brief.replace('{org}', orgN(org)).replace('{city}', city ? CITIES[city] : '');
   T.ln.forEach((n, i) => {
     const B = LEAD_BASE[i]; const m = {};
     for (const k in B.m) m[k] = clamp(B.m[k] + adj, 1, 9);
@@ -211,13 +253,14 @@ function addIntel(c, cat, src, o) {
         ? (it.sign > 0 ? nm + 'の行動を確認。組織の人間と接触し、準備に関わっている。実行役とみてよい' : nm + 'の行動を確認。計画につながる動きは見られなかった')
         : (it.sign > 0 ? nm + 'を確認。下調べと準備の痕跡がはっきり残っていた' : nm + 'を確認。狙われている形跡は見つからなかった');
     } else {
-      it.fake = o.double ? true : Math.random() < SRC_FAKE[src];
+      it.fake = o.sure ? false : o.double ? true : Math.random() < SRC_FAKE[src];
       if (!it.fake) { if (Math.random() < 0.6) { it.k = truth; it.sign = 1; } else { it.k = pick(others); it.sign = -1; } }
       else if (Math.random() < 0.65) { it.k = pick(others); it.sign = 1; } else { it.k = truth; it.sign = -1; }
       it.cred = it.fake ? rnd(2, 4) : rnd(1, 3);
       it.text = pick(INTEL_TXT[cat][it.sign > 0 ? 'p' : 'n']).replace('{x}', arr[it.k].n);
     }
     if (o.text) it.text = o.text;
+    if (o.sure) { it.an = true; it.cred = 1; }
     c.ev += 1;
   } else if (cat === 'when') {
     const w = c.eHi - c.eLo;
@@ -310,7 +353,7 @@ function closeCase(c, st, o) {
     G.bp.mitig++; ch({ threat: c.sev * 2, trust: -3, str: 5 }); cls = 'ng';
     t = '未遂'; h = c.type === 'mole' ? '<p>経路は塞いだ。だが内通者は、塞がれたことに気づいて姿を消した。</p>' : '<p>' + tgN + 'を狙った計画は実行されたが、強められた警備が効いて、被害は最小限にとどまった。実行役は逃げ、組織は残った。</p>';
   } else {
-    G.bp.lost++; ch({ threat: c.sev * 5 + (G.hard ? 2 : 0), trust: -10, str: 12 }); cls = 'ng';
+    G.bp.lost++; ch({ threat: c.sev * 5 + G.cfg.failAdj, trust: -10, str: 12 }); cls = 'ng';
     org.str = Math.min(6, org.str + 1);
     t = c.type === 'mole' ? '取り逃がした' : '事件発生'; h = '<p>' + fmtDate(G.day) + '。' + T.fail.replace('{t}', tgN) + (c.type === 'mole' ? '' : '止められなかった。') + '</p>' + (c.type === 'mole' ? '' : '<p>実行役は' + whoN + 'だった。</p>');
   }
@@ -329,7 +372,7 @@ function closeCase(c, st, o) {
   result('作戦「' + c.op + '」 ― ' + t, h, cls);
   if (!ORGS[c.org].hidden && org.str <= 0 && !org.dead) {
     org.dead = 1; ch({ threat: -6, trust: 4 });
-    result(ORGS[c.org].n + 'の無力化', '<p>度重なる阻止で、' + ORGS[c.org].n + 'は国内での活動能力を失った。</p>', 'ok');
+    result(orgN(c.org) + 'の無力化', '<p>度重なる阻止で、' + orgN(c.org) + 'は国内での活動能力を失った。</p>', 'ok');
   }
   rankCheck();
   if (isFinal) { G.story.endShown = 1; Q.push({ ending: 1 }); }
@@ -355,6 +398,7 @@ function spawnCase() {
   return c;
 }
 function storyCheck() {
+  if (!G.cfg.story) return;
   const R = G.bp.won + G.bp.police; const st = G.story;
   if (!st.a && R >= 3) { st.a = 1; Q.push({ t: '司令からの伝言', cls: 'ura', h: '<p>「これまでに潰した三つの計画。組織も手口も違うが、資金の出どころを辿ると、同じ場所に行き着く」</p><p>「互いに無関係な連中に、同じ時期に金と情報を流している者がいる。我々はそれを<b>幻燈</b>と呼ぶことにした。影絵を映す灯りだ。映っている影を追っても、灯りには届かない」</p>' }); logAdd('幻燈の存在が浮かび上がった。', 'ura'); }
   if (!st.mole && (R >= 5 || G.day >= 70)) {
@@ -375,8 +419,9 @@ function endSlot(label, face) {
   save();
   if (typeof afterAction === 'function') afterAction();
 }
+function tickAll() { tickTeam(); tickAssets(); tickOffice(); }
 function step() {
-  tickTeam(); tickAssets();
+  tickAll();
   G.slot++;
   if (G.slot > 3) { G.slot = 0; dayStart(); }
   if (checkOver()) return;
@@ -395,13 +440,13 @@ function collapse(k) {
   G.st.sta = Math.max(G.st.sta, 55); G.st.str = k === 'str' ? 62 : Math.max(0, G.st.str - 10);
   if (wk) ch({ sus: 5, ev: -3 });
   result(k === 'sta' ? '過労で倒れた' : '心が限界を超えた', '<p>' + (k === 'sta' ? '体が動かない。' : '何も考えられない。') + '丸一日を寝て過ごした。その間も、敵は準備を進めている。</p>', 'ng');
-  const n = 4 - G.slot; for (let i = 0; i < n; i++) { tickTeam(); tickAssets(); }
+  const n = 4 - G.slot; for (let i = 0; i < n; i++) tickAll();
   G.slot = 0; dayStart(); checkOver();
 }
 function dayStart() {
   G.day++; G.today = [null, null, null, null]; G.leaveToday = false;
   const s = G.st;
-  if (!G.fieldToday) s.exp = Math.max(0, s.exp - 1); G.fieldToday = false;
+  if (!G.fieldToday) s.exp = Math.max(0, s.exp - (G.bp.safe ? 2 : 1)); G.fieldToday = false;
   G.skipToday = false;
   G.team.forEach(m => { if (m.inj > 0) m.inj--; });
   G.assets = G.assets.filter(a => {
@@ -415,28 +460,30 @@ function dayStart() {
   const gap = G.day - G.bp.lastC;
   if (gap === 11) Q.push({ t: '連絡が途絶えている', cls: 'ura', h: '<p>司令との連絡が10日以上空いている。このままでは別班の信頼を失う。</p>' });
   if (gap > 10 && gap % 2 === 1) fx({ trust: -2 });
-  if (G.trip && G.day > G.trip.until) { Q.push({ t: '帰国', h: '<p>' + CITIES[G.trip.city] + 'から戻った。机には書類が積まれている。</p>' }); G.trip = null; }
+  if (G.trip && G.day > G.trip.until) { Q.push({ t: '帰国', h: '<p>' + CITIES[G.trip.city] + 'から戻った。机には書類が積まれている。出張報告書を3日以内に出さなければならない。</p>' }); G.trip = null; addTask('tripreport', { dl: G.day + 3 }); }
   G.co.deals = G.co.deals.filter(d => { if (d.dl >= G.day) return true; fx({ ev: -5 }); Q.push({ t: '商談を失った', cls: 'ng', h: '<p>「' + d.n + '」（' + d.cl + '）は期限までにまとまらず、他社に流れた。社内評価 -5</p>' }); logAdd('商談「' + d.n + '」を失注。', 'bad'); return false; });
+  officeDay(); opsDay();
   if (dow(G.day) === 0) weekly();
   if (dateOf(G.day).getDate() === 1) monthly();
   activeCases().forEach(c => { if (G.day >= c.dl) attack(c); });
-  if (G.day >= G.nextCase) { if (activeCases().length < (G.hard ? 4 : 3)) spawnCase(); G.nextCase = G.day + (G.hard ? rnd(3, 5) : rnd(4, 7)); }
+  if (G.day >= G.nextCase) { if (activeCases().length < G.cfg.maxActive) spawnCase(); G.nextCase = G.day + rnd(G.cfg.paceLo, G.cfg.paceHi); }
   storyCheck();
 }
 function weekly() {
   if (!G.co.socialW && !G.trip) { fx({ sus: 4, rel: { miyoshi: -3, hayama: -3, boss: -2 } }); Q.push({ t: '付き合いの悪い人', cls: 'omote', h: '<p>先週は一度も、会議にも飲み会にも顔を出さなかった。「あの人、最近どうしたんだろう」。給湯室でそんな声が聞こえた。社内の疑念が少し上がった。</p>' }); }
   G.co.skipW = 0; G.co.leaveW = 0; G.co.socialW = 0;
-  const amb = Math.round(Object.keys(ORGS).filter(k => !ORGS[k].hidden).reduce((a, k) => a + G.orgs[k].str, 0) / 4) + 1 + (G.hard ? 1 : 0);
-  G.threat = clamp(G.threat + amb, 0, 100); G.co.ev = clamp(G.co.ev - 5, 0, 100); G.bp.trust = clamp(G.bp.trust - 1, 0, 100);
-  logAdd('週が明けた。敵対組織の活動で国家脅威度が' + amb + '上がった。先週の実績は、もう評価されない（社内評価 -5）。');
+  const amb = Math.round(Object.keys(ORGS).filter(k => !ORGS[k].hidden).reduce((a, k) => a + G.orgs[k].str, 0) / 6) + 1 + G.cfg.ambAdj;
+  G.threat = clamp(G.threat + amb, 0, 100); G.co.ev = clamp(G.co.ev - G.cfg.evDecay, 0, 100); G.bp.trust = clamp(G.bp.trust - 1, 0, 100);
+  logAdd('週が明けた。敵対組織の活動で国家脅威度が' + amb + '上がった。先週の実績は、もう評価されない（社内評価 -' + G.cfg.evDecay + '）。');
   if (G.co.deals.length < 4) { const d = mkDeal(); G.co.deals.push(d); logAdd('新しい引合い：「' + d.n + '」（' + d.cl + '）', 'omote'); }
+  officeWeek();
 }
 function monthly() {
   const co = G.co; const d = clamp(Math.round((co.sales / co.target - 0.8) * 15), -8, 10);
   co.ev = clamp(co.ev + d, 0, 100);
   let h = '<p>先月の成約額　<b>' + co.sales + '</b> 百万円（目標 ' + co.target + ' 百万円）</p><p>評価への反映　' + sgn(d) + '</p>';
   if (co.ev >= 80 && co.rank < 3) { co.rank++; co.ev = 58; co.target = Math.round(co.target * 1.3 / 10) * 10; h += '<p><b>' + CO_RANK[co.rank] + '</b>に昇進した。裁量が広がり、席を外しても怪しまれにくくなる。その分、目標額も上がる。</p>'; logAdd(CO_RANK[co.rank] + 'に昇進。', 'good'); }
-  else if (co.ev < 20) { fx({ sus: 8 }); h += '<p>大河内課長に呼ばれた。「このままだと、来期は席がないぞ」。勤務態度そのものが疑われ始めている。</p>'; }
+  else if (co.ev < 20) { fx({ sus: 8 }); h += '<p>' + nm('{boss}') + '課長に呼ばれた。「このままだと、来期は席がないぞ」。勤務態度そのものが疑われ始めている。</p>'; }
   co.sales = 0; co.leave = Math.min(12, co.leave + 1);
   Q.push({ t: '月次の人事評価', cls: 'omote', h });
 }
@@ -459,7 +506,7 @@ function evResolve(id, i) {
   const e = EVENTS.find(x => x.id === id); const o = e.o[i]; let txt, f;
   if (o.ck) { const ok = Math.random() * 100 < selfPct(o.ck[0], o.ck[1], 0); gainXp(o.ck[0], ok ? 1 : 0.5); f = ok ? o.ok : o.ng; txt = ok ? o.to : o.tn; }
   else { f = o.fx; txt = o.tx; }
-  ch(f); result('', '<p>' + txt + '</p>');
+  ch(f); result('', '<p>' + nm(txt) + '</p>');
   return !!f.useSlot;
 }
 
@@ -578,38 +625,17 @@ function actOvertime() { ch({ ev: 2, sus: -1, str: 6, sta: -10 }); result('残�
 function actParty() {
   G.co.socialW++;
   const k = pick(['miyoshi', 'hayama', 'zaizen', 'boss']); const e = { sus: -5, str: -5, sta: -8, rel: {} }; e.rel[k] = 8; ch(e);
-  let h = '<p>' + COLLEAGUES[k].n + 'と飲みに出た。' + pick(['仕事の愚痴と、どうでもいい噂話。', '二軒目まで付き合った。', '終電の一本前で切り上げた。']) + '</p>';
+  let h = '<p>' + colN(k) + 'と飲みに出た。' + pick(['仕事の愚痴と、どうでもいい噂話。', '二軒目まで付き合った。', '終電の一本前で切り上げた。']) + '</p>';
   if (Math.random() < 0.35) { G.co.bonus = 1; h += '<p>取引先の内情について、役に立つ話が聞けた。次の商談が進めやすくなる。</p>'; }
   result('同僚と飲む', h); endSlot('飲み会', 'omote');
 }
 function actLeave() { if (G.co.leave <= 0 || !isWorkSlot()) return; G.co.leave--; G.co.leaveW++; G.leaveToday = true; if (G.co.leaveW > 1) ch({ sus: 3 }); result('有給休暇', '<p>休暇を届け出た。今日の勤務時間は自由に使える。' + (G.co.leaveW > 1 ? '「最近、休みが多いな」と課長がつぶやいた。' : '') + '</p>'); save(); if (typeof afterAction === 'function') afterAction(); }
-function actDeal(id, i) {
-  const d = G.co.deals.find(x => x.id === +id); if (!d) return; const o = STG_O[d.stg][i]; const p = dealPct(d, o); const ok = Math.random() * 100 < p;
-  G.co.bonus = 0; ch({ sta: -7, str: 3 }); gainXp(o[1], ok ? 1 : 0.5);
-  let h;
-  if (ok) {
-    d.mult *= o[3]; d.stg++;
-    if (d.stg >= 5) {
-      const amt = Math.round(d.amt * d.mult); G.co.sales += amt; G.co.closed++; G.co.acc[d.tag] = G.day + 30;
-      ch({ ev: 3 + Math.round(amt / 50) }); G.co.deals = G.co.deals.filter(x => x !== d);
-      h = '<p>「' + d.n + '」が完了した。成約額 <b>' + amt + '</b> 百万円。</p><p>この取引を通じて、<b>' + TAGS[d.tag] + '</b>分野の内情に通じた。30日間、この分野の手がかりの成功率が上がる。</p>';
-      logAdd('商談「' + d.n + '」成約（' + amt + '百万円）', 'good');
-    } else { h = '<p>' + o[0] + '。話は「' + STG[d.stg] + '」の段階へ進んだ。</p>'; }
-  } else { ch({ ev: -1 }); h = '<p>' + o[0] + '。だが相手の反応は鈍く、話は進まなかった。</p>'; }
-  result('商談：' + d.n, h, ok ? 'ok' : 'ng'); endSlot('商談', 'omote');
-}
-function actNewBiz(city) {
-  const ok = Math.random() * 100 < selfPct(city === 'jp' ? 'hu' : 'la', 4, 0); ch({ sta: -6, str: 3 });
-  if (ok && G.co.deals.length < 5) { const d = mkDeal(city); G.co.deals.push(d); ch({ ev: 1 }); result('新規開拓', '<p>' + (city === 'jp' ? '国内' : CITIES[city]) + 'で引合いを得た：「' + d.n + '」（' + d.cl + '）。</p>', 'ok'); }
-  else result('新規開拓', '<p>何社かに当たったが、話にはならなかった。</p>', 'ng');
-  endSlot('新規開拓', 'omote');
-}
 function actTrip(city) {
   G.trip = { city, until: G.day + 3 };
   for (let s = G.slot; s < 4; s++) G.today[s] = { l: '移動', f: 'omote' };
   ch({ sta: -8 }); result('出張', '<p>' + CITIES[city] + 'へ発った。現地に3日間滞在する。昼は商談、夜は現地でしかできない仕事に使える。</p>');
   logAdd(CITIES[city] + 'へ出張。', 'omote');
-  const n = 4 - G.slot; for (let i = 0; i < n; i++) { tickTeam(); tickAssets(); }
+  const n = 4 - G.slot; for (let i = 0; i < n; i++) tickAll();
   G.slot = 0; dayStart(); checkOver();
   if (REPORTS.length) { Q.push({ t: '報告', cls: 'ura', h: '<div class="reps">' + REPORTS.map(r => '<div class="rep">' + r + '</div>').join('') + '</div>' }); REPORTS = []; }
   save(); if (typeof afterAction === 'function') afterAction();
@@ -649,7 +675,7 @@ function actContact(mode) {
   }
   startScene({ type: 'drop', base: 2 + Math.floor(G.st.exp / 25), title: '司令との接触' }, (g, det) => {
     ch({ sta: -8 }); gainXp('sv', 1);
-    if (g >= 1) { ch({ exp: det * 2 - (g >= 2 ? 4 : 0) }); const h = contactGain(true); result('司令との接触', '<p>喫茶店の奥の席。九条司令は新聞から目を上げずに言った。「報告を聞こう」</p>' + h, 'ok'); }
+    if (g >= 1) { ch({ exp: det * 2 - (g >= 2 ? 4 : 0) }); const h = contactGain(true); result('司令との接触', '<p>喫茶店の奥の席。' + G.ed.shirei + '司令は新聞から目を上げずに言った。「報告を聞こう」</p>' + h, 'ok'); }
     else { ch({ exp: g < 0 ? 10 : 4 + det * 2 }); G.bp.lastC = G.day; result('接触を中止', '<p>' + (g < 0 ? '尾行が付いている。接触地点には近づかず、合図だけを残して離れた。' : '安全を確かめきれなかった。今日の接触は見送る。') + '</p>', 'ng'); }
     endSlot('司令と接触', 'ura');
   });
@@ -665,6 +691,7 @@ function actAnalyze(cid) {
 function actLeadSelf(cid, li, method, pk) {
   const c = caseById(cid), l = c.leads[li], M = METHODS[method];
   if (M.warrant) { if (G.bp.warrants <= 0) return; G.bp.warrants--; }
+  if (M.cost) { if (G.bp.funds < M.cost) return; G.bp.funds -= M.cost; }
   skipWork();
   if (M.scene) {
     startScene({ type: M.scene, base: l.m[method] + l.alert + expPen() - 1 - (accOk(l.tag) ? 1 : 0), title: '「' + c.op + '」' + l.n + (pk != null ? '：' + (l.pick === 'sus' ? c.sus : c.tg)[pk].n : '') }, (g, det) => {
@@ -677,8 +704,10 @@ function actLeadSelf(cid, li, method, pk) {
 function actLeadMember(cid, li, method, mid, pk) {
   const c = caseById(cid), l = c.leads[li], M = METHODS[method], m = member(mid);
   if (!m || m.task || m.inj) return;
+  if ((M.cost || 0) + (l.abroad ? 30 : 0) > G.bp.funds) return;
   if (M.warrant) { if (G.bp.warrants <= 0) return; G.bp.warrants--; }
-  let left = M.time; if (l.abroad) { if (G.bp.funds < 30) return; G.bp.funds -= 30; left += 3; }
+  if (M.cost) G.bp.funds -= M.cost;
+  let left = M.time; if (l.abroad) { G.bp.funds -= 30; left += 3; }
   m.task = { k: 'lead', cid: c.id, li, m: method, pk: pk == null ? null : pk, left }; l.busy = mdef(mid).n;
   logAdd(mdef(mid).n + 'に「' + c.op + '」' + l.n + '（' + M.n + '）を任せた。', 'ura'); save(); if (typeof afterAction === 'function') afterAction();
 }
@@ -721,7 +750,7 @@ function actRaid(cid, w, t) {
     ch({ exp: 8, trust: -4, sta: -14, str: 8 }); alertAll(c); c.dl = Math.max(G.day + 1, c.dl - 1); if (c.eLo > c.dl) c.eLo = c.dl;
     result('空振り', '<p>踏み込んだ先に、実行役はいなかった。標的の周辺にも動きはない。読みが、人も場所も外れていた。</p><p>相手はこちらの動きを察し、決行を早めるだろう。</p>', 'ng'); endSlot('制圧作戦', 'ura'); return;
   }
-  startScene({ type: 'raid', base: c.sev + 1 + (okW && okT ? 0 : 2) + (G.hard ? 1 : 0), title: '作戦「' + c.op + '」', pv: okW && okT ? SC.raid.pv : '読みの半分は外れていた。準備の足りないまま踏み込むことになる。' }, (g, det) => {
+  startScene({ type: 'raid', base: c.sev + 1 + (okW && okT ? 0 : 2) + G.cfg.diffAdj, title: '作戦「' + c.op + '」', pv: okW && okT ? SC.raid.pv : '読みの半分は外れていた。準備の足りないまま踏み込むことになる。' }, (g, det) => {
     ch({ sta: -18, str: 6 }); gainXp('cb', 2);
     const hurt = () => { if (G.gear.vest) return; const m = pick(G.team.filter(x => !x.inj) .concat([null])); if (m) { injure(m, 5); RB.push(mdef(m.id).n + 'が負傷（5日間動けない）'); } };
     if (g >= 2) { ch({ exp: g === 3 ? 4 : 6 + det }); closeCase(c, 'won'); }
@@ -740,10 +769,10 @@ function actInterro(cid) {
     ch({ sta: -8, str: 4 }); gainXp('hu', 2); c.capt = 0; const org = G.orgs[c.org];
     if (g >= 1) {
       const k = g === 3 ? 22 : g === 2 ? 15 : 7; org.know = clamp(org.know + k, 0, 100); ch({ trust: 2 });
-      let h = '<p>実行役は、上の者の名と、資金の受け取り方を語った。' + ORGS[c.org].n + 'の解明度が <b>' + k + '</b> 上がった。</p>';
+      let h = '<p>実行役は、上の者の名と、資金の受け取り方を語った。' + orgN(c.org) + 'の解明度が <b>' + k + '</b> 上がった。</p>';
       const other = activeCases().find(x => x.org === c.org && x.leads[0].done);
       if (other) { addIntel(other, 'who', 'B', { definite: other.who, raw: '供述', text: '確保した実行役の供述：「' + other.op + '」を任されているのは' + other.sus[other.who].n + 'だ' }); h += '<p>さらに、進行中の「' + other.op + '」の実行役についても口を割った。</p>'; }
-      if (org.know >= 100 && !org.dead && !ORGS[c.org].hidden) { org.str = 0; org.dead = 1; ch({ threat: -8, trust: 5 }); h += '<p><b>組織の全容が明らかになった。</b>公安と入管が一斉に動き、' + ORGS[c.org].n + 'は国内の拠点を全て失った。</p>'; }
+      if (org.know >= 100 && !org.dead && !ORGS[c.org].hidden) { org.str = 0; org.dead = 1; ch({ threat: -8, trust: 5 }); h += '<p><b>組織の全容が明らかになった。</b>公安と入管が一斉に動き、' + orgN(c.org) + 'は国内の拠点を全て失った。</p>'; }
       result('聴取', h, 'ok');
     } else result('聴取', '<p>実行役は最後まで口を開かなかった。' + (g < 0 ? '怒らせたことで、今後も協力は望めない。' : '') + '身柄は公安に引き渡した。</p>', 'ng');
     rankCheck(); endSlot('聴取', 'ura');
