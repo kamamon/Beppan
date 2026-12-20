@@ -29,7 +29,7 @@ function member(id) { return G.team.find(m => m.id === id); }
 function caseById(id) { return G.cases.find(c => c.id === +id); }
 function activeCases() { return G.cases.filter(c => c.st === 'active'); }
 function assetById(id) { return G.assets.find(a => a.id === +id); }
-function accOk(tag) { return !!tag && (G.co.acc[tag] || -1) >= G.day; }
+function accOk(tag) { return !!tag && ((G.co.acc[tag] || -1) >= G.day || invTag(tag)); }
 function logAdd(t, k) { G.log.unshift({ d: G.day, s: G.slot, t, k: k || '' }); if (G.log.length > 150) G.log.length = 150; }
 
 /* ---------- 保存 ---------- */
@@ -69,7 +69,7 @@ function migrate(g) {
   co.deals.forEach(x => { if (x.risk == null) { x.risk = 0; x.cr = false; x.cr2 = false; x.front = null; x.fk = false; x.terms = 1; x.ringi = x.stg >= 3; x.exp = x.stg >= 4; x.probe = false; x.ctl = 0; } });
   const bp = g.bp;
   if (!bp.missions) { bp.missions = []; bp.mseq = 0; bp.nextMis = g.day + 4; bp.safe = 0; }
-  return g;
+  return migrate3(g);
 }
 function hasSave() { try { return !!localStorage.getItem(SAVE_KEY); } catch (e) { return false; } }
 function wipeSave() { try { localStorage.removeItem(SAVE_KEY); } catch (e) { /* 同上 */ } }
@@ -93,6 +93,7 @@ function newGame(o) {
   for (const k in bg.sk) G.sk[k] += bg.sk[k];
   TEAM_DEF.filter(t => t.at === 0).forEach(addMember);
   if (o.custom) applyCustom(o.custom);
+  init3();
   G.co.deals.push(mkDeal('jp'));
   G.co.deals.push(mkDeal());
   assignTasks(2);
@@ -107,7 +108,7 @@ function firstCase(c) {
   if (!org) { org = pick(keys); type = pick(ORGS[org].types); }
   genCase({ type, org, sev: c ? 0 : 2, span: 17 + G.cfg.spanAdj });
 }
-function addMember(t) { G.team.push({ id: t.id, sk: Object.assign({}, t.sk), fat: 0, task: null, inj: 0 }); }
+function addMember(t) { G.team.push({ id: t.id, sk: Object.assign({}, t.sk), fat: 0, task: null, inj: 0, bond: 0, bx: 0, burn: 0, talkW: 0 }); }
 
 /* ---------- 判定 ---------- */
 function pct(skill, diff, bonus) { return clamp(Math.round(50 + (skill - diff) * 11 + (bonus || 0)), 5, 95); }
@@ -130,6 +131,7 @@ function susMul() {
   const r = G.co.rel; const avg = (r.miyoshi + r.hayama + r.boss) / 3; let m = 1;
   if (avg >= 65) m = 0.7; else if (avg < 35) m = 1.25;
   if (G.co.rank >= 1) m *= 0.85; if (G.co.rank >= 2) m *= 0.85;
+  if (G.flags && G.flags.ally) m *= 0.88;
   return m;
 }
 
@@ -139,7 +141,7 @@ function fx(e) {
   const ap = (obj, key, v, label, lo, hi) => { v = Math.round(v); if (!v) return; const b = obj[key]; obj[key] = clamp(b + v, lo, hi); const d = obj[key] - b; if (d) out.push(label + ' ' + sgn(d)); };
   if (e.sta) ap(s, 'sta', e.sta, '体力', 0, 100);
   if (e.str) ap(s, 'str', e.str, 'ストレス', 0, 100);
-  if (e.exp) ap(s, 'exp', e.exp, '露見度', 0, 100);
+  if (e.exp) ap(s, 'exp', e.exp > 0 && G.rules && G.rules.ties ? e.exp * 0.85 : e.exp, '露見度', 0, 100);
   if (e.sus) ap(s, 'sus', e.sus > 0 ? e.sus * susMul() : e.sus, '社内の疑念', 0, 100);
   if (e.ev) ap(G.co, 'ev', e.ev, '社内評価', 0, 100);
   if (e.trust) ap(G.bp, 'trust', e.trust, '別班の信頼', 0, 100);
@@ -165,6 +167,11 @@ function fxEx(e) {
   if (e.sureIntel) { const ac = activeCases().filter(c => c.leads[0].done); if (ac.length) { const c = pick(ac); sureIntel(c, '友好機関の資料'); out.push('「' + c.op + '」に確かな情報が1件'); } }
   if (e.memberRest) { const m = member(e.memberRest); if (m && !m.inj) { if (m.task && m.task.k === 'lead') { const c = caseById(m.task.cid); if (c) c.leads[m.task.li].busy = null; } m.task = { k: 'rest', left: 8 }; } }
   if (e.teamFat) { G.team.forEach(m => { m.fat = clamp(m.fat + e.teamFat, 0, 100); }); out.push('班員の疲労 ' + sgn(e.teamFat)); }
+  if (e.flag) Object.assign(G.flags, e.flag);
+  if (e.line) G.flags.line = (G.flags.line || 0) + e.line;
+  if (e.warr) { G.bp.warrants += e.warr; out.push('傍受の承認枠 +' + e.warr); }
+  if (e.knowOrg) for (const k in e.knowOrg) { if (G.orgs[k]) { G.orgs[k].know = clamp(G.orgs[k].know + e.knowOrg[k], 0, 100); out.push(orgN(k) + 'の解明度 +' + e.knowOrg[k]); } }
+  if (e.euCheck) { const d = G.co.deals.find(x => x.city !== 'jp' && x.stg >= 1 && !x.fk); if (d) { d.cr = true; d.cr2 = true; if (d.front) { d.fk = true; out.push('「' + d.n + '」の相手は、' + orgN(d.front) + 'の窓口だった'); logAdd(d.cl + 'は' + orgN(d.front) + 'の窓口だった。', 'ura'); } else out.push('「' + d.n + '」の需要者と用途に、不審な点はなかった'); noteClient(d); } }
   return out;
 }
 function ch(e) { RB.push.apply(RB, fxEx(e)); }
@@ -209,6 +216,7 @@ function genCase(o) {
   if (typeKey === 'mole') { c.leads[6].n = '候補者の行動確認'; c.leads[7].n = '漏洩経路の点検'; c.leads[7].d = '経路を一つ選び、持ち出しの痕跡があるかを確かめる。'; }
   if (city) { (T.abroad || [4]).forEach(i => { c.leads[i].abroad = city; }); if (T.abroad) { c.leads[6].abroad = city; c.leads[7].abroad = city; } }
   if (know >= 60 && !T.special) { c.leads[0].done = true; c.ev += 2; }
+  caseInit3(c);
   G.cases.push(c);
   logAdd('新たな案件「' + c.op + '」：' + T.n, 'ura');
   return c;
@@ -225,7 +233,7 @@ function leadState(c, l) {
 function gearBonus(scene) { let n = 0; GEAR.forEach(g => { if (G.gear[g.id] && g.sc && g.sc.includes(scene)) n++; }); return n >= 2 ? 12 : n ? 8 : 0; }
 function expPen() { return G.st.exp >= 75 ? 2 : G.st.exp >= 50 ? 1 : 0; }
 function leadPct(c, l, method, actor) {
-  const M = METHODS[method]; const diff = l.m[method] + l.alert + expPen(); let b = 0;
+  const M = METHODS[method]; const diff = l.m[method] + l.alert + expPen() + (l.abroad && M.exp >= 3 ? cityAdj(l.abroad) : 0); let b = 0;
   if (accOk(l.tag)) b += 12;
   if (M.desk && method !== 'asset' && G.gear.ws) b += 8;
   if (actor === 'self') return selfPct(M.sk, diff, b);
@@ -255,7 +263,7 @@ function addIntel(c, cat, src, o) {
     } else {
       it.fake = o.sure ? false : o.double ? true : Math.random() < SRC_FAKE[src];
       if (!it.fake) { if (Math.random() < 0.6) { it.k = truth; it.sign = 1; } else { it.k = pick(others); it.sign = -1; } }
-      else if (Math.random() < 0.65) { it.k = pick(others); it.sign = 1; } else { it.k = truth; it.sign = -1; }
+      else if (Math.random() < 0.65) { it.k = fakeTarget(c, cat, others); it.sign = 1; } else { it.k = truth; it.sign = -1; }
       it.cred = it.fake ? rnd(2, 4) : rnd(1, 3);
       it.text = pick(INTEL_TXT[cat][it.sign > 0 ? 'p' : 'n']).replace('{x}', arr[it.k].n);
     }
@@ -328,6 +336,7 @@ function applyLead(c, l, method, grade, pk, who, obj, det) {
     if (self) gainXp(M.sk, 1);
   }
   l.busy = null;
+  if (l.done) { const ind = indCheck(c); if (ind.length) body += '<ul class="got">' + ind.map(x => '<li>' + x + '</li>').join('') + '</ul>'; }
   logAdd('「' + c.op + '」' + l.n + '：' + head + '（' + actor + '）', 'ura');
   if (self) { RB.push.apply(RB, out); result(l.n + ' ― ' + head, body, grade > 0 ? 'ok' : 'ng'); }
   else REPORTS.push('<b>' + actor + '</b>　「' + c.op + '」' + l.n + ' ― ' + head + (out.length ? '<span class="chg">' + out.join('　') + '</span>' : '') + body);
@@ -354,7 +363,7 @@ function closeCase(c, st, o) {
     t = '未遂'; h = c.type === 'mole' ? '<p>経路は塞いだ。だが内通者は、塞がれたことに気づいて姿を消した。</p>' : '<p>' + tgN + 'を狙った計画は実行されたが、強められた警備が効いて、被害は最小限にとどまった。実行役は逃げ、組織は残った。</p>';
   } else {
     G.bp.lost++; ch({ threat: c.sev * 5 + G.cfg.failAdj, trust: -10, str: 12 }); cls = 'ng';
-    org.str = Math.min(6, org.str + 1);
+    if (!netOut(c.org, 'rec')) org.str = Math.min(6, org.str + 1);
     t = c.type === 'mole' ? '取り逃がした' : '事件発生'; h = '<p>' + fmtDate(G.day) + '。' + T.fail.replace('{t}', tgN) + (c.type === 'mole' ? '' : '止められなかった。') + '</p>' + (c.type === 'mole' ? '' : '<p>実行役は' + whoN + 'だった。</p>');
   }
   if (c.type === 'mole') {
@@ -367,7 +376,7 @@ function closeCase(c, st, o) {
     if (st === 'failed') ch({ threat: 15 });
   }
   const isFinal = c.type === 'final';
-  c.endTxt = t;
+  c.endTxt = t; deepClose(c, st);
   logAdd('案件「' + c.op + '」：' + t, cls === 'ok' ? 'good' : 'bad');
   result('作戦「' + c.op + '」 ― ' + t, h, cls);
   if (!ORGS[c.org].hidden && org.str <= 0 && !org.dead) {
@@ -383,6 +392,7 @@ function rankCheck() {
     let h = '<p>司令はあなたを<b>' + BP_RANK[G.bp.rank] + '</b>に任じた。傍受の承認枠と、定期の工作資金が増える。</p>';
     const nm = TEAM_DEF.find(t => t.at === G.bp.rank && !member(t.id));
     if (nm) { addMember(nm); h += '<p>新たに<b>' + nm.n + '</b>（' + nm.role + '）が班に加わった。</p>'; }
+    const nc = syncContacts(G); if (nc.length) h += '<p>司令が、新しい伝手を引き合わせてくれた：' + nc.map(k => CONTACTS[k].org + 'の' + conName(k)).join('、') + '。</p>';
     result('昇任', h, 'ok'); logAdd('別班で' + BP_RANK[G.bp.rank] + 'に昇任。', 'good');
   }
 }
@@ -462,7 +472,7 @@ function dayStart() {
   if (gap > 10 && gap % 2 === 1) fx({ trust: -2 });
   if (G.trip && G.day > G.trip.until) { Q.push({ t: '帰国', h: '<p>' + CITIES[G.trip.city] + 'から戻った。机には書類が積まれている。出張報告書を3日以内に出さなければならない。</p>' }); G.trip = null; addTask('tripreport', { dl: G.day + 3 }); }
   G.co.deals = G.co.deals.filter(d => { if (d.dl >= G.day) return true; fx({ ev: -5 }); Q.push({ t: '商談を失った', cls: 'ng', h: '<p>「' + d.n + '」（' + d.cl + '）は期限までにまとまらず、他社に流れた。社内評価 -5</p>' }); logAdd('商談「' + d.n + '」を失注。', 'bad'); return false; });
-  officeDay(); opsDay();
+  officeDay(); opsDay(); deepDay();
   if (dow(G.day) === 0) weekly();
   if (dateOf(G.day).getDate() === 1) monthly();
   activeCases().forEach(c => { if (G.day >= c.dl) attack(c); });
@@ -472,16 +482,16 @@ function dayStart() {
 function weekly() {
   if (!G.co.socialW && !G.trip) { fx({ sus: 4, rel: { miyoshi: -3, hayama: -3, boss: -2 } }); Q.push({ t: '付き合いの悪い人', cls: 'omote', h: '<p>先週は一度も、会議にも飲み会にも顔を出さなかった。「あの人、最近どうしたんだろう」。給湯室でそんな声が聞こえた。社内の疑念が少し上がった。</p>' }); }
   G.co.skipW = 0; G.co.leaveW = 0; G.co.socialW = 0;
-  const amb = Math.round(Object.keys(ORGS).filter(k => !ORGS[k].hidden).reduce((a, k) => a + G.orgs[k].str, 0) / 6) + 1 + G.cfg.ambAdj;
+  const amb = Math.round(Object.keys(ORGS).filter(k => !ORGS[k].hidden).reduce((a, k) => a + Math.max(0, G.orgs[k].str - (netOut(k, 'fin') ? 1 : 0)), 0) / 6) + 1 + G.cfg.ambAdj;
   G.threat = clamp(G.threat + amb, 0, 100); G.co.ev = clamp(G.co.ev - G.cfg.evDecay, 0, 100); G.bp.trust = clamp(G.bp.trust - 1, 0, 100);
   logAdd('週が明けた。敵対組織の活動で国家脅威度が' + amb + '上がった。先週の実績は、もう評価されない（社内評価 -' + G.cfg.evDecay + '）。');
   if (G.co.deals.length < 4) { const d = mkDeal(); G.co.deals.push(d); logAdd('新しい引合い：「' + d.n + '」（' + d.cl + '）', 'omote'); }
-  officeWeek();
+  officeWeek(); deepWeek();
 }
 function monthly() {
-  const co = G.co; const d = clamp(Math.round((co.sales / co.target - 0.8) * 15), -8, 10);
+  const co = G.co; const inv = deepMonth(); const d = clamp(Math.round((co.sales / co.target - 0.8) * 15), -8, 10);
   co.ev = clamp(co.ev + d, 0, 100);
-  let h = '<p>先月の成約額　<b>' + co.sales + '</b> 百万円（目標 ' + co.target + ' 百万円）</p><p>評価への反映　' + sgn(d) + '</p>';
+  let h = inv + '<p>先月の成約額　<b>' + co.sales + '</b> 百万円（目標 ' + co.target + ' 百万円）</p><p>評価への反映　' + sgn(d) + '</p>';
   if (co.ev >= 80 && co.rank < 3) { co.rank++; co.ev = 58; co.target = Math.round(co.target * 1.3 / 10) * 10; h += '<p><b>' + CO_RANK[co.rank] + '</b>に昇進した。裁量が広がり、席を外しても怪しまれにくくなる。その分、目標額も上がる。</p>'; logAdd(CO_RANK[co.rank] + 'に昇進。', 'good'); }
   else if (co.ev < 20) { fx({ sus: 8 }); h += '<p>' + nm('{boss}') + '課長に呼ばれた。「このままだと、来期は席がないぞ」。勤務態度そのものが疑われ始めている。</p>'; }
   co.sales = 0; co.leave = Math.min(12, co.leave + 1);
@@ -518,7 +528,7 @@ function tickTeam() {
     const t = m.task;
     if (!t) { m.fat = Math.max(0, m.fat - 6); return; }
     if (t.k === 'rest') { m.fat = Math.max(0, m.fat - 16); if (--t.left <= 0) m.task = null; return; }
-    m.fat = Math.min(100, m.fat + 5);
+    m.fat = Math.min(100, m.fat + (m.bond >= 1 ? 4 : 5));
     if (--t.left > 0) return;
     m.task = null;
     const nm = mdef(m.id).n;
@@ -530,6 +540,8 @@ function tickTeam() {
       applyLead(c, l, t.m, rollGrade(leadPct(c, l, t.m, m), M.exp >= 3), t.pk, 'member', m, 0);
     } else if (t.k === 'train') {
       m.sk[t.sk] = Math.min(9, m.sk[t.sk] + 1); REPORTS.push('<b>' + nm + '</b>　訓練を終えた。' + SKN[t.sk] + 'が ' + m.sk[t.sk] + ' になった。');
+    } else if (t.k === 'sat') {
+      satDone(m, t);
     } else if (t.k === 'ana') {
       const c = caseById(t.cid); if (!c || c.st !== 'active') return;
       const r = analyze(c, m.sk.an);
@@ -552,7 +564,7 @@ function injure(m, days) { if (m.task && m.task.k === 'lead') { const c = caseBy
 /* ---------- 協力者 ---------- */
 function mkCand(tag) {
   const a = { id: ++G.aseq, code: '', job: pick(ASSET_JOBS[tag]), tag, mot: pick(['M', 'M', 'I', 'C', 'E']), as: 0, alt: '', stage: 0, rel: 10, relb: pick(['B', 'B', 'C', 'C', 'D']), risk: 0, lastMeet: G.day, task: null, double: Math.random() < 0.1, odd: false };
-  G.assets.push(a); return a;
+  rasInit(a); G.assets.push(a); return a;
 }
 function recruitBeats(a) {
   return [
@@ -575,12 +587,13 @@ function recruitBeats(a) {
 function startScene(cfg, cb) {
   const D = SC[cfg.type] || {};
   const sup = supporters(cfg.type === 'raid' ? 3 : 2);
-  const bonus = gearBonus(cfg.type) + sup.length * 4;
-  const rounds = cfg.rounds || D.rounds;
+  const bonus = gearBonus(cfg.type) + sup.length * 4 + sup.filter(m => m.bond >= 3).length * 2;
+  const rounds = cfg.rounds || D.rounds; const ca = cfg.city ? cityAdj(cfg.city) : 0;
+  const pool = cfg.noCtx && D.b ? D.b.filter(b => !b.ctx) : D.b;
   S = {
-    type: cfg.type, name: cfg.name || D.n, title: cfg.title || '', pv: cfg.pv || D.pv, pl: cfg.pl || D.pl, dl: cfg.dl || D.dl,
-    goal: cfg.goal || D.goal, limit: cfg.limit || D.limit, base: cfg.base, bonus, sup: sup.map(m => m.id),
-    beats: cfg.beats || sample(D.b, rounds), r: 0, prog: 0, det: 0, last: null, cb, done: false, grade: 0
+    type: cfg.type, name: cfg.name || D.n, title: cfg.title || '', pv: (cfg.pv || D.pv) + (ca ? '（' + CITIES[cfg.city] + 'は防諜が厳しい。難度 +' + ca + '）' : ''), pl: cfg.pl || D.pl, dl: cfg.dl || D.dl,
+    goal: cfg.goal || D.goal, limit: cfg.limit || D.limit, base: cfg.base + ca, bonus, sup: sup.map(m => m.id),
+    beats: cfg.beats || sample(pool, rounds), r: 0, prog: 0, det: 0, last: null, cb, done: false, grade: 0
   };
   if (cfg.type !== 'interro' && cfg.type !== 'recruit') G.fieldToday = true;
   if (typeof showScene === 'function') showScene();
@@ -588,7 +601,7 @@ function startScene(cfg, cb) {
 function sceneOptPct(o) { return selfPct(o[1], S.base + o[2], S.bonus); }
 function sceneChoose(i) {
   if (!S || S.done) return;
-  const o = S.beats[S.r].o[i]; const ok = Math.random() * 100 < sceneOptPct(o);
+  const o = S.beats[S.r].o[i]; if (!optOk(o)) return; const ok = Math.random() * 100 < sceneOptPct(o);
   S.prog = Math.max(0, S.prog + (ok ? o[3] : o[5])); S.det = Math.max(0, S.det + (ok ? o[4] : o[6]));
   gainXp(o[1], ok ? 1 : 0.5);
   S.last = { ok, txt: ok ? o[7] : o[8], label: o[0] };
@@ -647,7 +660,7 @@ function actRest() { skipWork(); ch({ str: -15, sta: 12 }); result('休養', '<p
 
 /* ---- 裏の顔 ---- */
 function actSdr() {
-  skipWork(); const ok = Math.random() * 100 < selfPct('sv', 4, gearBonus('drop')); gainXp('sv', ok ? 1 : 0.5);
+  skipWork(); const ok = Math.random() * 100 < selfPct('sv', 4, gearBonus('drop') + (G.rules.plain ? 8 : 0)); gainXp('sv', ok ? 1 : 0.5);
   ch({ exp: ok ? -10 : -3, sta: -8 }); result('点検', '<p>' + (ok ? '乗り換えと遠回りを重ね、後ろに誰もいないことを確かめた。張り付いていた目があったとしても、今は外れている。' : '確かめきれなかった。それでも、動きを抑えた分だけ気配は薄れた。') + '</p>', ok ? 'ok' : '');
   endSlot('点検', 'ura');
 }
@@ -694,7 +707,7 @@ function actLeadSelf(cid, li, method, pk) {
   if (M.cost) { if (G.bp.funds < M.cost) return; G.bp.funds -= M.cost; }
   skipWork();
   if (M.scene) {
-    startScene({ type: M.scene, base: l.m[method] + l.alert + expPen() - 1 - (accOk(l.tag) ? 1 : 0), title: '「' + c.op + '」' + l.n + (pk != null ? '：' + (l.pick === 'sus' ? c.sus : c.tg)[pk].n : '') }, (g, det) => {
+    startScene({ type: M.scene, city: l.abroad, base: l.m[method] + l.alert + expPen() - 1 - (accOk(l.tag) ? 1 : 0), title: '「' + c.op + '」' + l.n + (pk != null ? '：' + (l.pick === 'sus' ? c.sus : c.tg)[pk].n : '') }, (g, det) => {
       ch({ sta: -18, str: g > 0 ? 3 : 5 }); applyLead(c, l, method, g, pk, 'self', null, det); endSlot(M.n, 'ura');
     });
   } else {
@@ -750,7 +763,7 @@ function actRaid(cid, w, t) {
     ch({ exp: 8, trust: -4, sta: -14, str: 8 }); alertAll(c); c.dl = Math.max(G.day + 1, c.dl - 1); if (c.eLo > c.dl) c.eLo = c.dl;
     result('空振り', '<p>踏み込んだ先に、実行役はいなかった。標的の周辺にも動きはない。読みが、人も場所も外れていた。</p><p>相手はこちらの動きを察し、決行を早めるだろう。</p>', 'ng'); endSlot('制圧作戦', 'ura'); return;
   }
-  startScene({ type: 'raid', base: c.sev + 1 + (okW && okT ? 0 : 2) + G.cfg.diffAdj, title: '作戦「' + c.op + '」', pv: okW && okT ? SC.raid.pv : '読みの半分は外れていた。準備の足りないまま踏み込むことになる。' }, (g, det) => {
+  startScene({ type: 'raid', city: TYPES[c.type].abroad ? c.city : null, base: c.sev + 1 + (okW && okT ? 0 : 2) + G.cfg.diffAdj, title: '作戦「' + c.op + '」', pv: okW && okT ? SC.raid.pv : '読みの半分は外れていた。準備の足りないまま踏み込むことになる。' }, (g, det) => {
     ch({ sta: -18, str: 6 }); gainXp('cb', 2);
     const hurt = () => { if (G.gear.vest) return; const m = pick(G.team.filter(x => !x.inj) .concat([null])); if (m) { injure(m, 5); RB.push(mdef(m.id).n + 'が負傷（5日間動けない）'); } };
     if (g >= 2) { ch({ exp: g === 3 ? 4 : 6 + det }); closeCase(c, 'won'); }
@@ -772,6 +785,7 @@ function actInterro(cid) {
       let h = '<p>実行役は、上の者の名と、資金の受け取り方を語った。' + orgN(c.org) + 'の解明度が <b>' + k + '</b> 上がった。</p>';
       const other = activeCases().find(x => x.org === c.org && x.leads[0].done);
       if (other) { addIntel(other, 'who', 'B', { definite: other.who, raw: '供述', text: '確保した実行役の供述：「' + other.op + '」を任されているのは' + other.sus[other.who].n + 'だ' }); h += '<p>さらに、進行中の「' + other.op + '」の実行役についても口を割った。</p>'; }
+      if (g >= 2) h += netIdentify(c.org);
       if (org.know >= 100 && !org.dead && !ORGS[c.org].hidden) { org.str = 0; org.dead = 1; ch({ threat: -8, trust: 5 }); h += '<p><b>組織の全容が明らかになった。</b>公安と入管が一斉に動き、' + orgN(c.org) + 'は国内の拠点を全て失った。</p>'; }
       result('聴取', h, 'ok');
     } else result('聴取', '<p>実行役は最後まで口を開かなかった。' + (g < 0 ? '怒らせたことで、今後も協力は望めない。' : '') + '身柄は公安に引き渡した。</p>', 'ng');
@@ -790,21 +804,28 @@ function actAssess(id) {
   const a = assetById(id); if (!a) return; skipWork(); const sk = G.sk.an >= G.sk.hu ? 'an' : 'hu'; const g = rollGrade(selfPct(sk, 4, 0), false);
   ch({ sta: -6 }); gainXp(sk, g >= 2 ? 1 : 0.5); let h;
   if (g >= 2) {
-    a.as = 2; h = '<p>動機が見えた：<b>' + MICE[a.mot] + '</b>。' + MICE_HINT[a.mot] + '</p><p>情報源としての信頼性は「' + a.relb + '（' + SRC_NAME[a.relb] + '）」と見積もった。</p>';
+    a.as = 2; h = '<p>動機が見えた：<b>' + MICE[a.mot] + '</b>。' + MICE_HINT[a.mot] + '</p><p>情報源としての信頼性は「' + a.relb + '（' + SRC_NAME[a.relb] + '）」と見積もった。</p><p>人柄：' + RAS[a.resp].t + '</p>';
     if (a.double && Math.random() * 100 < 40 + G.sk.an * 6) { a.odd = true; h += '<p><b>不審な点がある。</b>経歴の一部に、作られた形跡がある。こちらに近づくために用意された人物（ダングル）かもしれない。</p>'; }
-  } else if (g === 1) { a.as = Math.max(a.as, 1); if (!a.alt) a.alt = pick(['M', 'I', 'C', 'E'].filter(k => k !== a.mot)); h = '<p>動機は <b>' + [a.mot, a.alt].sort().map(k => MICE[k]).join('</b> か <b>') + '</b> のどちらかだろう。まだ絞りきれない。</p>'; }
+  } else if (g === 1) { a.as = Math.max(a.as, 1); if (!a.alt) a.alt = pick(['M', 'I', 'C', 'E'].filter(k => k !== a.mot)); h = '<p>動機は <b>' + [a.mot, a.alt].sort().map(k => MICE[k]).join('</b> か <b>') + '</b> のどちらかだろう。まだ絞りきれない。</p><p>人柄：' + RAS[a.resp].t + '</p>'; }
   else h = '<p>相手の本心は読めなかった。</p>';
   result('候補の評価：' + a.job, h, g >= 1 ? 'ok' : 'ng'); endSlot('候補の評価', 'ura');
 }
-function actDevelop(id) {
+function actDevelop(id, ap) {
   const a = assetById(id); if (!a) return; skipWork(); const g = rollGrade(selfPct('hu', 3, 0), false);
-  const cost = Math.min(5, G.bp.funds); G.bp.funds -= cost; ch({ sta: -6 }); gainXp('hu', 1);
-  const d = g >= 2 ? rnd(22, 30) : g === 1 ? 12 : 4; a.rel = clamp(a.rel + d, 0, 100);
-  result('関係の醸成：' + a.job, '<p>' + (g >= 2 ? '食事を共にし、相手の話を最後まで聞いた。次に会う約束は、相手のほうから口にした。' : g === 1 ? '悪くない時間だったが、まだ壁がある。' : '話は弾まなかった。') + '関係 +' + d + '（現在 ' + a.rel + '）</p>', g >= 1 ? 'ok' : ''); endSlot('関係の醸成', 'ura');
+  const R = ap ? RAS[ap] : null; const cost = Math.min((R && R.cost) || 5, G.bp.funds); G.bp.funds -= cost; ch({ sta: -6 }); gainXp('hu', 1);
+  let d = g >= 2 ? rnd(22, 30) : g === 1 ? 12 : 4, ex = '';
+  if (R) {
+    if (!a.tried.includes(ap)) a.tried.push(ap);
+    if (ap === a.resp) { d = Math.round(d * 1.5) + 6; a.respK = 1; ex = '<p><b>手応えがあった。</b>この相手には「' + R.p + '」が効く。</p>'; }
+    else if (ap === a.avoid) { d = -8; ex = '<p><b>逆効果だった。</b>この相手に「' + R.p + '」は通じない。</p>'; }
+    else d = Math.round(d * 0.7);
+  }
+  a.rel = clamp(a.rel + d, 0, 100);
+  result('関係の醸成：' + a.job, '<p>' + (R ? R.n + '。' : '') + (d < 0 ? '相手は、身を引いた。' : g >= 2 ? '相手の話を最後まで聞いた。次に会う約束は、相手のほうから口にした。' : g === 1 ? '悪くない時間だったが、まだ壁がある。' : '話は弾まなかった。') + '関係 ' + sgn(d) + '（現在 ' + a.rel + '）</p>' + ex, d < 0 ? 'ng' : g >= 1 ? 'ok' : ''); endSlot('関係の醸成', 'ura');
 }
 function actRecruit(id) {
   const a = assetById(id); if (!a) return; skipWork();
-  const base = 3 + (a.rel >= 70 ? -1 : a.rel >= 50 ? 0 : a.rel >= 30 ? 2 : 4);
+  const base = 3 + (a.rel >= 70 ? -1 : a.rel >= 50 ? 0 : a.rel >= 30 ? 2 : 4) - (a.respK ? 1 : 0);
   startScene({ type: 'recruit', name: '協力者の獲得', title: a.job, pv: '相手の動機に合った理由で、協力を求める。関係が浅いうちに切り出せば、断られるだけでは済まない。', pl: '同意', dl: '不信', goal: 3, limit: 3, base, beats: recruitBeats(a) }, (g) => {
     ch({ sta: -8, str: 3 }); gainXp('hu', 2);
     if (g >= 2) { a.stage = 3; a.code = pick(ASSET_CODES.filter(n => !G.assets.some(x => x.code === n)).concat(['無名'])); a.lastMeet = G.day; a.rel = Math.max(a.rel, 60); result('協力者を獲得', '<p>相手は協力に同意した。今後は<b>「' + a.code + '」</b>の名で呼ぶ。' + TAGS[a.tag] + '分野の手がかりを探らせることができる。</p><p class="hint">10日以上接触しないと関係が冷える。使いすぎると相手に気づかれる。</p>', 'ok'); logAdd('協力者「' + a.code + '」を獲得。', 'good'); }
@@ -824,5 +845,5 @@ function actDismiss(id) { const a = assetById(id); if (!a) return; if (a.task) {
 
 /* ---- 終幕の評価 ---- */
 function scoreOf() {
-  const b = G.bp; return b.won * 12 + b.police * 9 + b.mitig * 2 - b.lost * 10 + (100 - G.threat) + G.co.rank * 15 + Math.round(G.co.ev / 5) + Math.round(b.trust / 4) - Math.round(G.st.exp / 4);
+  const b = G.bp; return b.won * 12 + b.police * 9 + b.mitig * 2 - b.lost * 10 + (100 - G.threat) + G.co.rank * 15 + Math.round(G.co.ev / 5) + Math.round(b.trust / 4) - Math.round(G.st.exp / 4) + Object.keys(G.orgs).filter(k => G.orgs[k].dead).length * 5;
 }

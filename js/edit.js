@@ -37,7 +37,7 @@ function edFix() {
   G.co.deals.forEach(d => { if (!d.front) { d.front = null; d.fk = false; d.probe = false; } if (d.fk) d.cr2 = true; if (d.cr2) d.cr = true; if (!d.ctl) d.exp = false; d.stg = clamp(d.stg, 0, 4); dealTasks(d); });
   G.co.clients.forEach(c => { if (!c.front) { c.front = null; c.fk = false; } });
   const cf = G.cfg; if (cf.paceHi < cf.paceLo) cf.paceHi = cf.paceLo;
-  G.cases.forEach(c => { c.who = clamp(c.who, 0, c.sus.length - 1); c.where = clamp(c.where, 0, c.tg.length - 1); });
+  G.cases.forEach(c => { c.who = clamp(c.who, 0, c.sus.length - 1); c.where = clamp(c.where, 0, c.tg.length - 1); if (c.decoy && c.decoy.where === c.where) c.decoy.where = -1; });
 }
 document.addEventListener('change', e => {
   const t = e.target; if (!t.dataset || (!t.dataset.e && !t.dataset.x)) return;
@@ -45,7 +45,7 @@ document.addEventListener('change', e => {
   if (t.type === 'checkbox') v = t.checked;
   else if (t.dataset.t === 'num') { v = Math.round(+t.value); if (isNaN(v)) v = 0; if (t.min !== '') v = Math.max(+t.min, v); if (t.max !== '') v = Math.min(+t.max, v); t.value = v; }
   else if (t.dataset.t === 'seln') v = +t.value;
-  else if (t.dataset.t === 'txt') { v = t.value.trim(); if (!v) { t.value = getPath(eRoot(setup ? 'S' : ''), t.dataset.e) || ''; return; } }
+  else if (t.dataset.t === 'txt') { v = t.value.replace(/[<>]/g, '').trim(); t.value = v; if (!v) { t.value = getPath(eRoot(setup ? 'S' : ''), t.dataset.e) || ''; return; } }
   else v = t.value;
   if (t.dataset.x) EDX[t.dataset.x](t.dataset.g, v); else setPath(eRoot(setup ? 'S' : ''), t.dataset.e, v);
   if (setup) return;
@@ -100,14 +100,15 @@ function vSetup() {
 }
 A.setmode = p => { UI.setup.mode = p; render(); };
 A.start = () => {
-  const s = UI.setup; const o = { name: (s.name || '').trim() || '真壁 遼', code: (s.code || '').trim() || '鴉', bg: s.bg, hard: s.mode === 'hard' };
+  const s = UI.setup; const cl = x => String(x || '').replace(/[<>]/g, '').trim(); const o = { name: cl(s.name) || '真壁 遼', code: cl(s.code) || '鴉', bg: s.bg, hard: s.mode === 'hard' };
   if (s.mode === 'custom') o.custom = s.c;
   newGame(o);
   const c = G.cases[0]; Q.length = 0;
   Q.push({ t: '二つの名刺', cls: 'ura', h: '<p>' + esc(G.name) + '。' + esc(coN()) + '、' + esc(G.ed.co.dept) + 'の' + CO_RANK[G.co.rank] + '。同僚の誰もが、あなたをそう知っている。</p><p>もう一つの名は「' + esc(G.code) + '」。陸上自衛隊の、存在しないことになっている部隊、<b>別班</b>の一員だ。</p><p>昼は商社員として働き、その合間と夜に、この国に向けられた脅威を事が起きる前に潰す。どちらの顔が欠けても、任務は続けられない。</p>' });
   Q.push({ t: '一日の使い方', cls: 'omote', h: '<p>一日は<b>午前・午後・夜・深夜</b>の4つの時間帯。行動を一つ選ぶたびに時間が進む。</p><p>平日の午前と午後は勤務時間。課長から回ってくる業務と商談をこなさなければ、評価が落ちる。会社を抜けて動けば疑われる。任せられる仕事は班員と後輩に任せ、自分は夜と休日に動くのが基本になる。</p><p>眠らなければ体力は戻らない。詳しい説明は「記録」の「手引き」にある。</p>' });
   if (c) Q.push({ t: '最初の案件', cls: 'ura', h: '<p class="stampline">作戦名「' + c.op + '」　' + c.code + '</p><p>' + c.brief + '</p><p>推定される決行時期：' + estTxt(c) + '</p><p class="hint">画面の下の「案件」を開き、まず<b>端緒の裏取り</b>から始める。班員に任せれば、あなたは会社の仕事を続けられる。</p>' });
-  UI.screen = 'game'; UI.tab = 'act'; UI.caseId = null; UI.coTab = 'sum'; save(); render(); scrollTo(0, 0); flush();
+  Q.push({ t: '深く調べ、広く手を回す', cls: 'ura', h: '<p>案件の画面には、計画の進み具合を示す<b>兆候</b>と、偽情報や陽動を見抜く<b>分析を深める</b>がある。</p><p>「班」には、関係機関への<b>伝手</b>と、私生活の<b>掟</b>。「記録」の「組織」からは<b>相関図</b>が開け、中枢の人物を狙える。</p><p class="hint">下敷きにした現実の資料は、「記録」の「資料」にまとめてある。</p>' });
+  UI.screen = 'game'; UI.tab = 'act'; UI.caseId = null; UI.orgK = null; UI.coTab = 'sum'; save(); render(); scrollTo(0, 0); flush();
 };
 
 /* =========================================================
@@ -118,7 +119,7 @@ function vEdit() {
   let h = '<p class="hint" style="margin-bottom:8px">進行中の数値や名前を、その場で書き換えられる。書き換えた内容はすぐに保存される。</p><div class="seg six">' + [['me', '自分'], ['co', '会社'], ['bp', '別班'], ['org', '敵'], ['case', '案件'], ['rule', '規則']].map(x => '<button data-a="edtab" data-p="' + x[0] + '" class="' + (tb === x[0] ? 'on' : '') + '">' + x[1] + '</button>').join('') + '</div>';
   if (tb === 'me') {
     h += eTxt('表の名前', 'name', 12) + eTxt('裏の名前', 'code', 8) + eNum('体力', 'st.sta', 1, 100) + eNum('ストレス', 'st.str', 0, 99) + eNum('露見度', 'st.exp', 0, 99) + eNum('社内の疑念', 'st.sus', 0, 99) +
-      '<h2 class="h3">技能</h2>' + eSkills('sk');
+      '<h2 class="h3">技能</h2>' + eSkills('sk') + '<h2 class="h3">掟</h2>' + Object.keys(RULES).map(k => eChk(RULES[k].n, 'rules.' + k)).join('');
   } else if (tb === 'co') {
     h += eTxt('会社の名前', 'ed.co.name', 12) + eTxt('部署', 'ed.co.dept', 24, '', true) + eSel('役職', 'co.rank', O_IDX(CO_RANK), true) + eNum('社内評価', 'co.ev', 1, 100) + eNum('今月の成約（百万円）', 'co.sales', 0, 9999) + eNum('月の目標（百万円）', 'co.target', 10, 9999) + eNum('有給休暇の残り', 'co.leave', 0, 40) + eNum(esc(colS('hayama')) + 'の仕事の腕', 'co.hay.lv', 1, 5);
     h += '<h2 class="h3">同僚</h2>' + Object.keys(COLLEAGUES).map(k => eGrp('col-' + k, colN(k), '関係 ' + co.rel[k], eTxt('名前', 'ed.col.' + k + '.n', 14) + eTxt('人物', 'ed.col.' + k + '.d', 60, '', true) + eNum('関係', 'co.rel.' + k, 0, 100))).join('');
@@ -126,15 +127,17 @@ function vEdit() {
       eSel('与信（相手の危うさ）', b + 'risk', O_IDX(RISK_N), true) + eChk('与信調査を済ませた', b + 'cr') + eSel('支払条件', b + 'terms', O_IDX(TERMS_N), true) + eSel('背後にいる組織', b + 'front', [['', 'なし']].concat(O_ORG())) + eChk('背後の組織に気づいている', b + 'fk') + eChk('稟議の決裁が下りている', b + 'ringi') + eChk('該非判定が要る輸出', b + 'ctl') + eChk('該非判定を済ませた', b + 'exp') + '<div class="rb">' + btn('edDel', 'deal|' + d.id, 'この商談を消す', '', false, 'danger') + '</div>'); }).join('') + '<div class="rb">' + btn('edAdd', 'deal', '商談を追加する') + '</div>';
     h += '<h2 class="h3">業務</h2>' + co.tasks.map(t => eGrp('task-' + t.id, taskDef(t).n, t.deal ? '商談に必要' : 'あと' + (t.dl - G.day) + '日', (t.deal ? '' : eXNum('期限まで（日）', 'taskdl', t.id, t.dl - G.day, 0, 365)) + '<div class="rb">' + btn('edDel', 'task|' + t.id, 'この業務を消す', '', false, 'danger') + '</div>')).join('') + '<div class="rb">' + btn('edAdd', 'task', '業務を追加する') + '</div>';
     h += '<h2 class="h3">取引先</h2>' + co.clients.map((c, i) => { const b = 'co.clients.' + i + '.'; return eGrp('cl-' + c.id, c.n, '関係 ' + c.rel, eTxt('名前', b + 'n', 16) + eSel('場所', b + 'city', O_CITY()) + eSel('分野', b + 'tag', O_TAG()) + eNum('関係', b + 'rel', 0, 100) + eNum('取引の回数', b + 'cnt', 0, 99) + eSel('与信（相手の危うさ）', b + 'risk', O_IDX(RISK_N), true) + eChk('与信調査を済ませた', b + 'cr') + eSel('背後にいる組織', b + 'front', [['', 'なし']].concat(O_ORG())) + eChk('背後の組織に気づいている', b + 'fk') + '<div class="rb">' + btn('edDel', 'client|' + c.id, 'この取引先を消す', '', false, 'danger') + '</div>'); }).join('') + '<div class="rb">' + btn('edAdd', 'client', '取引先を追加する') + '</div>';
+    h += '<h2 class="h3">出資先</h2>' + co.invs.map((x, i) => eGrp('inv-' + x.id, INV_POOL[x.i].n, '健全度 ' + x.hp, eNum('健全度', 'co.invs.' + i + '.hp', 0, 100) + '<div class="rb">' + btn('edDel', 'inv|' + x.id, 'この出資先を消す', '', false, 'danger') + '</div>')).join('') + '<div class="rb">' + btn('edAdd', 'inv', '出資先を追加する') + '</div>';
     h += '<h2 class="h3">仕事で得た伝手<small>残りの日数。0で無し</small></h2>' + Object.keys(TAGS).filter(k => k !== 'under').map(k => eXNum(TAGS[k], 'acc', k, Math.max(0, (co.acc[k] || 0) - G.day), 0, 365)).join('');
   } else if (tb === 'bp') {
     h += eSel('役職', 'bp.rank', O_IDX(BP_RANK), true) + eNum('別班の信頼', 'bp.trust', 1, 100) + eNum('工作資金（万円）', 'bp.funds', 0, 99999) + eNum('傍受の承認枠', 'bp.warrants', 0, 20) + eChk('安全拠点がある', 'bp.safe') + eTxt('司令の名前', 'ed.shirei', 8);
-    h += '<h2 class="h3">班員</h2>' + TEAM_DEF.map(t => { const i = G.team.findIndex(m => m.id === t.id), e = G.ed.team[t.id]; return eGrp('tm-' + t.id, e.n, i >= 0 ? e.role : '班にいない', eXChk('班にいる', 'member', t.id, i >= 0) + eTxt('名前', 'ed.team.' + t.id + '.n', 12) + eTxt('役割', 'ed.team.' + t.id + '.role', 12) + eTxt('人物', 'ed.team.' + t.id + '.d', 60, '', true) + (i >= 0 ? eNum('疲労', 'team.' + i + '.fat', 0, 100) + eNum('負傷の残り日数', 'team.' + i + '.inj', 0, 30) + '<h4>技能</h4>' + Object.keys(SKN).map(k => eNum(SKN[k], 'team.' + i + '.sk.' + k, 1, 9)).join('') : '')); }).join('');
+    h += '<h2 class="h3">班員</h2>' + TEAM_DEF.map(t => { const i = G.team.findIndex(m => m.id === t.id), e = G.ed.team[t.id]; return eGrp('tm-' + t.id, e.n, i >= 0 ? e.role : '班にいない', eXChk('班にいる', 'member', t.id, i >= 0) + eTxt('名前', 'ed.team.' + t.id + '.n', 12) + eTxt('役割', 'ed.team.' + t.id + '.role', 12) + eTxt('人物', 'ed.team.' + t.id + '.d', 60, '', true) + (i >= 0 ? eNum('疲労', 'team.' + i + '.fat', 0, 100) + eNum('負傷の残り日数', 'team.' + i + '.inj', 0, 30) + eNum('絆', 'team.' + i + '.bond', 0, 3) + '<h4>技能</h4>' + Object.keys(SKN).map(k => eNum(SKN[k], 'team.' + i + '.sk.' + k, 1, 9)).join('') : '')); }).join('');
+    h += '<h2 class="h3">伝手</h2>' + Object.keys(bp.contacts).map(k => eGrp('con-' + k, conName(k), CONTACTS[k].org, eNum('関係', 'bp.contacts.' + k + '.rel', 0, 100) + eNum('貸し（マイナスは借り）', 'bp.contacts.' + k + '.fav', -2, 5))).join('');
     h += '<h2 class="h3">装備</h2>' + GEAR.map(g => eXChk(g.n, 'gear', g.id, !!G.gear[g.id])).join('');
-    h += '<h2 class="h3">協力者と候補</h2>' + G.assets.map((a, i) => { const b = 'assets.' + i + '.'; return eGrp('as-' + a.id, a.stage === 3 ? '「' + a.code + '」' : a.job, a.stage === 3 ? '運用中' : '候補', eXChk('運用中の協力者にする', 'astage', a.id, a.stage === 3) + (a.stage === 3 ? eTxt('呼び名', b + 'code', 8) : '') + eTxt('職業', b + 'job', 20, '', true) + eSel('分野', b + 'tag', O_TAG()) + eSel('動機', b + 'mot', Object.keys(MICE).map(k => [k, MICE[k]])) + eSel('情報源としての信頼性', b + 'relb', ['A', 'B', 'C', 'D', 'E'].map(k => [k, k + '　' + SRC_NAME[k]])) + eNum('関係', b + 'rel', 0, 100) + eNum('露見の危険', b + 'risk', 0, 99) + eChk('敵が送り込んだ人間', b + 'double') + eChk('不審な点に気づいている', b + 'odd') + '<div class="rb">' + btn('edDel', 'asset|' + a.id, 'この人物を消す', '', false, 'danger') + '</div>'); }).join('') + '<div class="rb">' + btn('edAdd', 'asset', '協力者の候補を追加する') + '</div>';
+    h += '<h2 class="h3">協力者と候補</h2>' + G.assets.map((a, i) => { const b = 'assets.' + i + '.'; return eGrp('as-' + a.id, a.stage === 3 ? '「' + a.code + '」' : a.job, a.stage === 3 ? '運用中' : '候補', eXChk('運用中の協力者にする', 'astage', a.id, a.stage === 3) + (a.stage === 3 ? eTxt('呼び名', b + 'code', 8) : '') + eTxt('職業', b + 'job', 20, '', true) + eSel('分野', b + 'tag', O_TAG()) + eSel('動機', b + 'mot', Object.keys(MICE).map(k => [k, MICE[k]])) + eSel('効く近づき方', b + 'resp', Object.keys(RAS).map(k => [k, RAS[k].p])) + eSel('情報源としての信頼性', b + 'relb', ['A', 'B', 'C', 'D', 'E'].map(k => [k, k + '　' + SRC_NAME[k]])) + eNum('関係', b + 'rel', 0, 100) + eNum('露見の危険', b + 'risk', 0, 99) + eChk('敵が送り込んだ人間', b + 'double') + eChk('不審な点に気づいている', b + 'odd') + '<div class="rb">' + btn('edDel', 'asset|' + a.id, 'この人物を消す', '', false, 'danger') + '</div>'); }).join('') + '<div class="rb">' + btn('edAdd', 'asset', '協力者の候補を追加する') + '</div>';
     h += '<h2 class="h3">特命</h2>' + bp.missions.map(m => eGrp('mis-' + m.id, MISSIONS[m.k].n, 'あと' + (m.dl - G.day) + '日', eXNum('期限まで（日）', 'misdl', m.id, m.dl - G.day, 0, 365) + '<div class="rb">' + btn('edDel', 'mis|' + m.id, 'この特命を消す', '', false, 'danger') + '</div>')).join('') + '<div class="rb">' + btn('edAdd', 'mis', '特命を追加する') + '</div>';
   } else if (tb === 'org') {
-    h += eNum('国家脅威度', 'threat', 0, 99) + '<h2 class="h3">敵対組織<small>活動力0で無力化</small></h2>' + Object.keys(ORGS).map(k => { const b = 'ed.orgs.' + k + '.'; return eGrp('org-' + k, orgN(k), ORGS[k].hidden ? '物語の黒幕' : '活動力 ' + G.orgs[k].str, eTxt('名前', b + 'n', 20, '', true) + eTxt('種別', b + 'kind', 16) + eTxt('説明', b + 'd', 90, '', true) + (ORGS[k].hidden ? '' : eXNum('活動力', 'orgstr', k, G.orgs[k].str, 0, 6) + eNum('解明度', 'orgs.' + k + '.know', 0, 99))); }).join('');
+    h += eNum('国家脅威度', 'threat', 0, 99) + '<h2 class="h3">敵対組織<small>活動力0で無力化</small></h2>' + Object.keys(ORGS).map(k => { const b = 'ed.orgs.' + k + '.'; return eGrp('org-' + k, orgN(k), ORGS[k].hidden ? '物語の黒幕' : '活動力 ' + G.orgs[k].str, eTxt('名前', b + 'n', 20, '', true) + eTxt('種別', b + 'kind', 16) + eTxt('説明', b + 'd', 90, '', true) + (ORGS[k].hidden ? '' : eXNum('活動力', 'orgstr', k, G.orgs[k].str, 0, 6) + eNum('解明度', 'orgs.' + k + '.know', 0, 99) + '<h4>相関図</h4>' + netOf(k).map((nd, i) => eSel(NET_ROLES[nd.r].n + '「' + nd.n + '」', 'orgs.' + k + '.net.' + i + '.st', [[0, '不明'], [1, '存在を把握'], [2, '身元を特定']], true) + eChk(NET_ROLES[nd.r].n + 'を押さえた', 'orgs.' + k + '.net.' + i + '.out')).join(''))); }).join('');
   } else if (tb === 'case') {
     const act = G.cases.map((c, i) => ({ c, i })).filter(x => x.c.st === 'active');
     if (!act.length) h += '<p class="empty">進行中の案件はない。</p>';
@@ -142,7 +145,7 @@ function vEdit() {
       const c = x.c, b = 'cases.' + x.i + '.', show = UI.edShow[c.id];
       return eGrp('case-' + c.id, '「' + c.op + '」', TYPES[c.type].n, eTxt('作戦名', b + 'op', 10) + eNum('重さ（1〜5）', b + 'sev', 1, 5) + eXNum('決行日まで（日）', 'casedl', c.id, c.dl - G.day, 1, 365) + eNum('証拠', b + 'ev', 0, 99) + eChk('制圧作戦の承認がある', b + 'auth') +
         '<h4>実行役の候補</h4>' + c.sus.map((s, j) => eTxt('候補 ' + (j + 1), b + 'sus.' + j + '.n', 16)).join('') + '<h4>標的の候補</h4>' + c.tg.map((s, j) => eTxt('候補 ' + (j + 1), b + 'tg.' + j + '.n', 30, '', true)).join('') +
-        (show ? '<h4>真相</h4>' + eSel('本当の実行役', b + 'who', c.sus.map((s, j) => [j, s.n]), true) + eSel('本当の標的', b + 'where', c.tg.map((s, j) => [j, s.n]), true) : '') +
+        (show ? '<h4>真相</h4>' + eSel('本当の実行役', b + 'who', c.sus.map((s, j) => [j, s.n]), true) + eSel('本当の標的', b + 'where', c.tg.map((s, j) => [j, s.n]), true) + eSel('陽動の標的', b + 'decoy.where', [[-1, 'なし']].concat(c.tg.map((s, j) => [j, s.n])), true) : '') +
         '<div class="rb">' + btn('edShow', c.id, show ? '真相を隠す' : '真相を表示する') + btn('edLeads', c.id, '手がかりを全て済みにする') + btn('edDel', 'case|' + c.id, 'この案件を消す', '', false, 'danger') + '</div>');
     }).join('') + '<div class="rb">' + btn('edAdd', 'case', '案件を追加する') + '</div>';
   } else {
@@ -163,6 +166,7 @@ A.edDel = p => {
   if (k === 'deal') { G.co.deals = G.co.deals.filter(x => x.id !== id); G.co.tasks = G.co.tasks.filter(t => t.deal !== id); }
   else if (k === 'task') { const t = G.co.tasks.find(x => x.id === id); if (t && t.by) G.co.hay.task = null; G.co.tasks = G.co.tasks.filter(x => x.id !== id); }
   else if (k === 'client') G.co.clients = G.co.clients.filter(x => x.id !== id);
+  else if (k === 'inv') { G.co.invs = G.co.invs.filter(x => x.id !== id); G.co.tasks = G.co.tasks.filter(t => !(t.k === 'invcheck' && t.inv === id)); }
   else if (k === 'asset') { const x = assetById(id); if (x && x.task) { const c = caseById(x.task.cid); if (c) c.leads[x.task.li].busy = null; } G.assets = G.assets.filter(y => y.id !== id); G.bp.missions = G.bp.missions.filter(m => m.aid !== id); }
   else if (k === 'mis') G.bp.missions = G.bp.missions.filter(x => x.id !== id);
   else if (k === 'case') { G.team.forEach(m => { if (m.task && m.task.cid === id) m.task = null; }); G.assets.forEach(x => { if (x.task && x.task.cid === id) x.task = null; }); G.cases = G.cases.filter(x => x.id !== id); if (UI.caseId === id) UI.caseId = null; }
@@ -173,6 +177,7 @@ A.edAdd = p => {
   if (p === 'deal') { G.co.deals.push(mkDeal()); done(); }
   else if (p === 'client') { const g = pick(GOODS); G.co.clients.push({ id: ++G.co.clseq, n: pick(CLIENTS[g.tag].jp), city: 'jp', tag: g.tag, rel: 50, risk: 0, cr: true, cr2: false, front: null, fk: false, cnt: 1 }); done(); }
   else if (p === 'asset') { mkCand(pick(Object.keys(TAGS))); done(); }
+  else if (p === 'inv') { const pool = INV_POOL.map((_, i) => i).filter(i => !G.co.invs.some(x => x.i === i)); if (pool.length) { invStart(pick(pool)); done(); } else toast('これ以上は出資できない'); }
   else if (p === 'task') modal({ t: '業務を追加する', cls: 'omote', h: '<p class="hint">加える業務を選ぶ。</p>', btns: TASKS.filter(t => !t.auto).map(t => ({ l: t.n + '<small>' + SKN[t.sk] + '　評価 +' + t.ev + '</small>', f: () => { addTask(t.k); done(); } })).concat([{ l: '戻る', c: 'lnk' }]) });
   else if (p === 'mis') modal({ t: '特命を追加する', cls: 'ura', h: '<p class="hint">加える特命を選ぶ。</p>', btns: Object.keys(MISSIONS).filter(k => !MISSIONS[k].asset).map(k => ({ l: MISSIONS[k].n, f: () => { addMission(k); done(); } })).concat([{ l: '戻る', c: 'lnk' }]) });
   else if (p === 'case') modal({

@@ -30,6 +30,8 @@ function vAct() {
     btn('sdr', null, '点検して尾行を切る', '露見度が少し下がる') +
     btn('counter', null, '逆監視をかける', '尾行者を突き止め、露見度を大きく下げる') +
     btn('goteam', 'asset', '協力者を作る・会う', '運用中 ' + G.assets.filter(a => a.stage === 3).length + '人') +
+    btn('goteam', 'con', '伝手に当たる', '関係機関に ' + Object.keys(G.bp.contacts).length + '人') +
+    btn('orgnet', '', '組織の相関図を見る', '中枢の人物を狙う') +
     btn('goteam', 'self', '訓練する', '自分の技能を伸ばす') +
     btn('goteam', 'gear', '装備を調達する', '時間は使わない') + '</div></section>' +
     '<section class="sec rest"><h2>休む</h2><div class="acts">' + btn('sleep', null, sl === 3 ? '朝まで眠る' : '仮眠を取る', sl === 3 ? '体力 +38' : '体力 +16') + btn('rest', null, '休養する', 'ストレス -15　体力 +12') + '</div></section>';
@@ -45,7 +47,7 @@ function vCo() {
     h += '<dl class="kv"><dt>役職</dt><dd>' + CO_RANK[co.rank] + '</dd><dt>社内評価</dt><dd>' + Math.round(co.ev) + '　<small>80以上で月末に昇進、0で解雇</small></dd><dt>今月の成約</dt><dd>' + co.sales + ' / 目標 ' + co.target + ' 百万円</dd><dt>成約した商談</dt><dd>' + co.closed + ' 件</dd><dt>有給休暇</dt><dd>残り ' + co.leave + ' 日</dd><dt>今週、席を外した回数</dt><dd>' + co.skipW + ' 回</dd><dt>今週の付き合い</dt><dd>' + (co.socialW ? '会議や飲み会に ' + co.socialW + ' 回' : 'まだ顔を出していない') + '</dd></dl>';
     const acc = Object.keys(co.acc).filter(k => co.acc[k] >= G.day);
     h += '<h2 class="h3">仕事で得た伝手<small>その分野の手がかりの成功率 +12%</small></h2>' + (acc.length ? '<p>' + acc.map(k => '<span class="chip">' + TAGS[k] + '　あと' + (co.acc[k] - G.day) + '日</span>').join(' ') + '</p>' : '<p class="empty">いまは無い。商談を成約させると、その分野の内情に通じる。</p>');
-    h += '<h2 class="h3">評価の仕組み</h2><p class="hint">評価は、業務と商談で上がり、週明けに' + G.cfg.evDecay + '下がる。期限切れ、失注、代金の焦げ付き、勤務中の離席で下がる。月末には、成約額と目標の差が反映される。</p>';
+    h += vInvs() + '<h2 class="h3">評価の仕組み</h2><p class="hint">評価は、業務と商談で上がり、週明けに' + G.cfg.evDecay + '下がる。期限切れ、失注、代金の焦げ付き、勤務中の離席で下がる。月末には、成約額と目標の差が反映される。</p>';
   } else if (tb === 'task') {
     h += '<p class="hint" style="margin-bottom:10px">週明けに' + esc(nm('{boss}')) + '課長から回ってくる仕事。終えると評価が上がり、期限を過ぎると下がる。夜に残業して片づけることもできる。</p>';
     if (!co.tasks.length) h += '<p class="empty">手持ちの業務はない。</p>';
@@ -90,15 +92,18 @@ A.deal = p => dealSheet(+p);
 function dealSheet(id) {
   const d = G.co.deals.find(x => x.id === id); if (!d) return; const day = G.slot < 2, gate = dealGate(d);
   let h = '<dl class="kv"><dt>相手</dt><dd>' + esc(d.cl) + '（' + (d.city === 'jp' ? '国内' : CITIES[d.city]) + '）</dd><dt>金額</dt><dd>' + dealAmt(d) + ' 百万円' + (dealAmt(d) >= 100 ? '　<small>100以上は稟議が要る</small>' : '') + '</dd><dt>期限</dt><dd>' + fmtDate(d.dl) + '（あと' + (d.dl - G.day) + '日）</dd><dt>与信</dt><dd>' + (d.cr ? '<b>' + RISK_N[d.risk] + '</b>　' + RISK_D[d.risk] : '未調査') + '</dd>' +
-    (d.stg >= 4 ? '<dt>支払条件</dt><dd>' + TERMS_N[d.terms] + '</dd>' : '') + (d.ctl ? '<dt>輸出管理</dt><dd>' + (d.exp ? '該非判定は済んでいる' : '履行の前に該非判定が要る') + '</dd>' : '') + '</dl>' + stageBar(d);
+    (d.stg >= 4 ? '<dt>支払条件</dt><dd>' + TERMS_N[d.terms] + '</dd>' : '') + (d.stg >= 4 && d.city !== 'jp' ? '<dt>引渡条件</dt><dd>' + INCO[d.inco].k + '（' + INCO[d.inco].n + '）</dd>' : '') + (d.ctl ? '<dt>輸出管理</dt><dd>' + (d.exp ? '該非判定は済んでいる' : '履行の前に該非判定が要る') + '</dd>' : '') + '</dl>' + stageBar(d);
   if (d.fk) h += '<p class="warn-t">この会社は' + esc(orgN(d.front)) + 'の窓口だ。' + (d.probe ? '気づかないふりで取引を続け、内情を探っている。' : '打ち切るか、気づかないふりで続けて内情を探るかを決める。') + '</p>';
+  if (d.swim) h += '<p class="hint">泳がせている。履行まで進めると、案件の裏づけが取れる。</p>';
   if (gate) h += '<p class="warn-t">' + gate + '</p>';
+  h += vInco(d);
   if (!day) h += '<p class="hint" style="margin-top:8px">商談と調査は、昼の時間帯にしか進められない。</p>';
   else h += '<p class="hint" style="margin-top:8px">いまは「' + STG[d.stg] + '」の段階。' + (d.stg === 3 ? '支払条件を決める。危うい相手に後払いを認めると、代金を回収できなくなる恐れがある。' : 'どう進めるか。') + (G.co.bonus ? '（先方の内情を掴んでいる：成功率 +10%）' : '') + '</p>';
   const b = STG_O[d.stg].map((o, i) => ({ l: o[0] + '<small>' + SKN[o[1]] + '　成功率 ' + dealPct(d, o) + '%' + (o[3] > 1 ? '　成約額が増える' : o[3] < 1 ? '　成約額が減る' : '') + '</small>', d: !day || !!gate, f: () => actDeal(d.id, i) }));
   if (!d.cr) b.push({ l: '与信調査をする<small>分析　成功率 ' + Math.min(95, selfPct('an', 4, accOk('bank') ? 12 : 0) + 15) + '%　この時間帯を使う</small>', d: !day, f: () => actCredit(d.id, false) });
   else if (d.risk >= 1 && !d.cr2) b.push({ l: '出資者まで洗う<small>分析　成功率 ' + selfPct('an', 5, accOk('bank') ? 12 : 0) + '%　この時間帯を使う</small>', d: !day, f: () => actCredit(d.id, true) });
-  if (d.fk) b.push({ l: d.probe ? '内情を探るのをやめる' : '気づかないふりで続け、内情を探る<small>進めるたびに組織の解明が進む。社内で問題になる危険がある</small>', f: () => { actProbe(d.id); toast(d.probe ? '内情を探りながら続ける' : '探るのをやめた'); } });
+  if (d.fk && !d.swim && G.orgs[d.front] && !G.orgs[d.front].dead) b.push({ l: '泳がせて、案件として追う<small>相手の調達を、別班の案件にする</small>', f: () => A.swim(d.id) });
+  if (d.fk && !d.swim) b.push({ l: d.probe ? '内情を探るのをやめる' : '気づかないふりで続け、内情を探る<small>進めるたびに組織の解明が進む。社内で問題になる危険がある</small>', f: () => { actProbe(d.id); toast(d.probe ? '内情を探りながら続ける' : '探るのをやめた'); } });
   b.push({ l: d.fk ? '取引を打ち切る' : 'この商談から降りる<small>社内評価 -2</small>', c: 'danger', f: () => modal({ t: d.fk ? '取引を打ち切る' : '商談から降りる', cls: 'omote', h: '<p>「' + d.n + '」（' + esc(d.cl) + '）をやめる。元には戻せない。</p>', btns: [{ l: 'やめる', c: 'danger', f: () => { actDropDeal(d.id); toast('商談をやめた'); } }, { l: '戻る', c: 'lnk' }] }) });
   b.push({ l: '戻る', c: 'lnk' });
   modal({ t: '商談：' + d.n, cls: 'omote', h, btns: b });

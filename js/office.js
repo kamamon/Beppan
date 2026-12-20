@@ -20,7 +20,7 @@ function mkDeal(city, cl) {
     front = risk >= 1 && fronts.length && Math.random() < 0.3 ? pick(fronts) : null;
     G.co.crisk[ckey(name, c)] = { risk, front, cr: false, cr2: false, fk: false };
   }
-  return { id: ++G.co.seq, n: g.n, tag: g.tag, ctl: c !== 'jp' && g.ctl ? 1 : 0, cl: name, city: c, amt: rnd(4, 14) * 10 + (cl ? 20 : 0), stg: cl ? 1 : 0, dl: G.day + rnd(22, 34), mult: 1, risk, cr, cr2, front, fk, terms: 1, ringi: false, exp: false, probe: false };
+  return { id: ++G.co.seq, n: g.n, tag: g.tag, ctl: c !== 'jp' && g.ctl ? 1 : 0, cl: name, city: c, amt: rnd(4, 14) * 10 + (cl ? 20 : 0), stg: cl ? 1 : 0, dl: G.day + rnd(22, 34), mult: 1, risk, cr, cr2, front, fk, terms: 1, ringi: false, exp: false, probe: false, inco: 1 };
 }
 function noteClient(d) { const k = ckey(d.cl, d.city); G.co.crisk[k] = { risk: d.risk, front: d.front, cr: d.cr, cr2: d.cr2, fk: d.fk }; const c = G.co.clients.find(x => x.n === d.cl && x.city === d.city); if (c) { c.risk = d.risk; c.cr = d.cr; c.cr2 = d.cr2; c.fk = d.fk; c.front = d.front; } }
 function dealAmt(d) { return Math.round(d.amt * d.mult); }
@@ -28,7 +28,7 @@ function dealPct(d, o) {
   let b = 0; if (G.trip && G.trip.city === d.city) b += 15; if (G.co.bonus) b += 10;
   if (o[1] === 'cv' && d.stg === 1) b += Math.round((G.co.rel.boss - 50) / 3);
   const c = G.co.clients.find(x => x.n === d.cl && x.city === d.city); if (c && c.rel >= 60) b += 8;
-  return selfPct(o[1], o[2], b);
+  return selfPct(o[1], o[2] + (d.stg === 4 && d.city !== 'jp' ? INCO[d.inco == null ? 1 : d.inco].diff : 0), b);
 }
 /* いまの段階を進められない理由（なければ空） */
 function dealGate(d) {
@@ -46,7 +46,7 @@ function actDeal(id, i) {
   G.co.bonus = 0; ch({ sta: -7, str: 3 }); gainXp(o[1], ok ? 1 : 0.5);
   let h, cls = ok ? 'ok' : 'ng';
   if (ok) {
-    d.mult *= o[3]; if (o[4] != null) d.terms = o[4]; d.stg++;
+    d.mult *= o[3]; if (o[4] != null) d.terms = o[4]; if (d.stg === 3 && d.city !== 'jp') d.mult *= INCO[d.inco == null ? 1 : d.inco].mult; d.stg++;
     if (d.probe && d.front) { const og = G.orgs[d.front]; og.know = clamp(og.know + 4, 0, 100); RB.push(orgN(d.front) + 'の解明度 +4'); }
     if (d.stg >= 5) { h = dealClose(d); if (d.bad) cls = 'ng'; }
     else {
@@ -71,11 +71,12 @@ function dealClose(d) {
   if (d.front && G.orgs[d.front]) {
     if (d.probe) {
       const og = G.orgs[d.front]; og.know = clamp(og.know + 10, 0, 100);
-      const c = activeCases().find(x => x.org === d.front && x.leads[0].done); if (c) sureIntel(c, '取引書類の写し');
+      const c = d.swim ? null : activeCases().find(x => x.org === d.front && x.leads[0].done); if (c) sureIntel(c, '取引書類の写し');
       h += '<p>取引の書類を通じて、' + orgN(d.front) + 'の金と物の流れが見えた（解明度 +10）。' + (c ? '進行中の「' + c.op + '」の裏づけも一件取れた。' : '') + '</p>';
       if (Math.random() * 100 >= selfPct('cv', 5, 0)) { ch({ sus: 10, ev: -4 }); h += '<p>ただ、審査部がこの取引先の素性に気づいた。なぜ担当者が見抜けなかったのか、と問われている。</p>'; }
     } else if (!d.fk && Math.random() < 0.45) G.co.scandal = { day: G.day + rnd(4, 10), cl: d.cl, org: d.front };
   }
+  h += swimClose(d);
   return h;
 }
 function actNewBiz(city) {
@@ -103,7 +104,7 @@ function actCredit(id, deep) {
 function actDropDeal(id) {
   const d = G.co.deals.find(x => x.id === +id); if (!d) return;
   G.co.deals = G.co.deals.filter(x => x !== d); G.co.tasks = G.co.tasks.filter(t => t.deal !== d.id);
-  if (d.fk) { fx({ trust: 1 }); logAdd('「' + d.n + '」の取引を打ち切った。相手は' + orgN(d.front) + 'の窓口だった。', 'omote'); }
+  if (d.fk) { fx({ trust: 1 }); favGain('meti', 1); RB = []; logAdd('「' + d.n + '」の取引を打ち切った。相手は' + orgN(d.front) + 'の窓口だった。', 'omote'); }
   else { fx({ ev: -2 }); logAdd('「' + d.n + '」の商談から降りた。', 'omote'); }
   save(); if (typeof afterAction === 'function') afterAction();
 }
@@ -125,6 +126,8 @@ function taskLeft(t) { return Math.max(1, Math.ceil((taskDef(t).need * 2 - t.pt)
 function taskDone(t) {
   const D = taskDef(t); G.co.tasks = G.co.tasks.filter(x => x !== t); let h = '';
   if (t.deal) { const d = G.co.deals.find(x => x.id === t.deal); if (d) { if (t.k === 'ringi') d.ringi = true; if (t.k === 'export') d.exp = true; h += '<p>商談「' + d.n + '」を先へ進められる。</p>'; } }
+  if (t.k === 'invplan') h += invStart(t.inv);
+  if (t.k === 'invcheck') h += invCheck(t.inv);
   if (D.syn) { const c = activeCases().find(x => D.syn.includes(x.type) && x.leads[0].done); if (c) { c.ev += 1; h += '<p>書類を読むうちに、追っている「' + c.op + '」の手口に通じる点に気づいた（証拠 +1）。</p>'; } }
   return h;
 }
@@ -185,6 +188,7 @@ function officeDay() {
     if (t.deal) return co.deals.some(d => d.id === t.deal);
     if (t.dl >= G.day) return true;
     if (t.by) co.hay.task = null;
+    if (t.k === 'invcheck') invLate(t.inv);
     late.push(taskDef(t)); return false;
   });
   if (late.length) {

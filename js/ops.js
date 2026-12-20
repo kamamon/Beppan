@@ -49,14 +49,14 @@ function actMission(id) {
   const m = G.bp.missions.find(x => x.id === +id); if (!m) return; const M = MISSIONS[m.k]; skipWork();
   const a = m.aid ? assetById(m.aid) : null;
   const cfg = { type: M.sc, name: M.n, title: a ? '協力者「' + a.code + '」' : '特命', base: 3 + G.cfg.diffAdj + expPen() + (m.k === 'escort' || m.k === 'exfil' ? 1 : 0) };
-  if (m.k === 'cache') cfg.pv = '尾行がないことを確かめてから、隠し場所へ向かう。';
+  if (m.k === 'cache') { cfg.pv = '尾行がないことを確かめてから、隠し場所へ向かう。'; cfg.noCtx = 1; }
   startScene(cfg, (g, det) => {
     ch({ sta: -16, str: g > 0 ? 2 : 6, exp: (det || 0) * 2 + 1 });
     G.bp.missions = G.bp.missions.filter(x => x !== m);
     const e = g >= 1 ? M.ok : M.ng; let h = '<p>' + (g >= 1 ? M.okT : M.ngT) + '</p>'; const f = {};
     ['trust', 'threat', 'exp', 'funds'].forEach(k => { if (e[k]) f[k] = g === 1 ? Math.round(e[k] / 2) : e[k]; });
     if (g === 3) f.trust = (f.trust || 0) + 1;
-    ch(f);
+    ch(f); if (g >= 2 && m.k === 'coast') favGain('jcg', 1); if (g >= 2 && m.k === 'liaison') favGain('mofa', 1);
     if (e.know) h += orgKnow(pickOrg(), g === 1 ? Math.round(e.know / 2) : e.know + (g === 3 ? 4 : 0));
     if (e.intel && g >= 2) { const ac = activeCases().filter(c => c.leads[0].done); if (ac.length) { const c = pick(ac); sureIntel(c, '友好機関の資料'); h += '<p>「' + c.op + '」について、裏づけの取れた情報が一件加わった。</p>'; } }
     if (e.safe && g >= 1) { G.bp.safe = 1; h += '<p>これからは、現場に出ない日の露見度の下がり方が倍になる。</p>'; }
@@ -70,7 +70,7 @@ function actMission(id) {
 /* ---------- 逆監視 ---------- */
 function actCounter() {
   skipWork();
-  startScene({ type: 'counter', base: 3 + Math.floor(G.st.exp / 30) + G.cfg.diffAdj, title: '自分を餌にする' }, (g) => {
+  startScene({ type: 'counter', base: 3 + Math.floor(G.st.exp / 30) + G.cfg.diffAdj - (G.rules.plain ? 1 : 0), title: '自分を餌にする' }, (g) => {
     ch({ sta: -14, str: 3 }); gainXp('sv', 1); let h;
     if (g >= 2) { ch({ exp: -(g === 3 ? 24 : 18) }); const k = pickOrg(); h = '<p>付いていた者の顔と車を押さえた。素性を辿ると、' + orgN(k) + 'につながった。相手は、監視が割れたことを知って手を引いた。</p>' + orgKnow(k, 5); }
     else if (g === 1) { ch({ exp: -8 }); h = '<p>誰かが付いていたのは確かだ。顔までは押さえられなかったが、相手は一度離れた。</p>'; }

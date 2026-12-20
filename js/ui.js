@@ -3,7 +3,7 @@
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-const UI = { screen: 'title', tab: 'act', caseId: null, teamTab: 'team', recTab: 'log', coTab: 'sum', edTab: 'me', edOpen: {}, edShow: {}, setup: { name: '真壁 遼', code: '鴉', bg: 'ana', mode: 'std', c: null }, op: null, stamped: '' };
+const UI = { screen: 'title', tab: 'act', caseId: null, teamTab: 'team', recTab: 'log', coTab: 'sum', edTab: 'me', edOpen: {}, edShow: {}, orgK: null, setup: { name: '真壁 遼', code: '鴉', bg: 'ana', mode: 'std', c: null }, op: null, stamped: '' };
 let MODAL = null;
 const A = {};
 const TYPE_MK = { bomb: '爆', assassin: '襲', cyber: '電', chem: '毒', tech: '技', smuggle: '密', kidnap: '拉', drone: '機', mole: '内', final: '終' };
@@ -49,6 +49,8 @@ function flush() {
   if (!q) { if (G && G.over && UI.screen === 'game') { UI.screen = 'over'; render(); scrollTo(0, 0); } return; }
   if (q.ev) return showEvent(q.ev);
   if (q.ending) return showEnding();
+  if (q.ask) return showAsk(q.ask);
+  if (q.inv != null) return showInvOffer(q.inv);
   modal({ t: q.t, h: q.h, cls: q.cls });
 }
 function afterAction() { render(); flush(); }
@@ -67,12 +69,12 @@ function showEvent(id) {
 function showEnding() {
   const e = G.story.end, sc = scoreOf(), b = G.bp;
   const rk = sc >= 175 ? '甲' : sc >= 135 ? '乙' : sc >= 100 ? '丙' : '丁';
-  const txt = e === 'win' ? '<p>その日、首都は何事もなく朝を迎えた。通勤電車は定刻に走り、誰も、何も知らない。</p><p>幻燈の灯りは消えた。影絵を映していた者の名は、どの記録にも残らない。あなたの名も同じだ。</p><p>月曜日。あなたはいつもの時間に出社し、大河内課長に見積書を出した。</p>'
+  const txt = e === 'win' ? '<p>その日、首都は何事もなく朝を迎えた。通勤電車は定刻に走り、誰も、何も知らない。</p><p>幻燈の灯りは消えた。影絵を映していた者の名は、どの記録にも残らない。あなたの名も同じだ。</p><p>月曜日。あなたはいつもの時間に出社し、' + nm('{boss}') + '課長に見積書を出した。</p>'
     : e === 'part' ? '<p>計画は実行されたが、被害は抑えられた。報道は「不審な事案が相次いだ一日」と伝えた。</p><p>幻燈の中枢は姿を消した。灯りは、まだどこかで点いている。</p>'
       : '<p>その日は来てしまった。止められなかった。</p><p>それでも任務は終わらない。次を止めるために、あなたは明日も二つの顔で出勤する。</p>';
   modal({
     t: e === 'win' ? '幻燈は消えた' : e === 'part' ? '灯りは、まだどこかで' : 'その日は来てしまった', cls: 'ura ' + (e === 'win' ? 'ok' : 'ng'),
-    h: txt + '<dl class="kv"><dt>総合評価</dt><dd><b>' + rk + '</b>（' + sc + '点）</dd><dt>制圧</dt><dd>' + b.won + ' 件</dd><dt>検挙</dt><dd>' + b.police + ' 件</dd><dt>未遂にとどめた</dt><dd>' + b.mitig + ' 件</dd><dt>防げなかった</dt><dd>' + b.lost + ' 件</dd><dt>表の役職</dt><dd>' + CO_RANK[G.co.rank] + '</dd><dt>裏の役職</dt><dd>' + BP_RANK[b.rank] + '</dd><dt>経過</dt><dd>' + (G.day + 1) + ' 日</dd></dl><p class="hint">このあとも任務は続けられる。</p>',
+    h: txt + endExtra() + '<dl class="kv"><dt>総合評価</dt><dd><b>' + rk + '</b>（' + sc + '点）</dd><dt>制圧</dt><dd>' + b.won + ' 件</dd><dt>検挙</dt><dd>' + b.police + ' 件</dd><dt>未遂にとどめた</dt><dd>' + b.mitig + ' 件</dd><dt>防げなかった</dt><dd>' + b.lost + ' 件</dd><dt>表の役職</dt><dd>' + CO_RANK[G.co.rank] + '</dd><dt>裏の役職</dt><dd>' + BP_RANK[b.rank] + '</dd><dt>経過</dt><dd>' + (G.day + 1) + ' 日</dd></dl><p class="hint">このあとも任務は続けられる。</p>',
     btns: [{ l: '任務を続ける', c: 'pri' }]
   });
 }
@@ -89,7 +91,7 @@ function showScene() {
   else {
     const b = S.beats[S.r];
     h += '<div class="beat"><small>場面 ' + (S.r + 1) + ' / ' + S.beats.length + '</small><p>' + b.t + '</p></div><div class="opts">' +
-      b.o.map((o, i) => '<button class="btn" data-a="sc" data-p="' + i + '">' + o[0] + '<small>' + SKN[o[1]] + '　' + (b.hide ? '相手の動機に合えば通る' : '成功率 ' + sceneOptPct(o) + '%') + '</small></button>').join('') +
+      b.o.map((o, i) => { const ok = optOk(o); return '<button class="btn" data-a="sc" data-p="' + i + '"' + (ok ? '' : ' disabled') + '>' + o[0] + '<small>' + SKN[o[1]] + '　' + (!ok ? optNeed(o) : b.hide ? '相手の動機に合えば通る' : '成功率 ' + sceneOptPct(o) + '%') + '</small></button>'; }).join('') +
       '</div><button class="lnk" data-a="scAbort">ここで切り上げる</button>';
   }
   el.innerHTML = h + '</div>'; el.scrollTop = 0;
@@ -100,7 +102,7 @@ A.scAbort = () => sceneAbort();
 A.scEnd = () => sceneEnd();
 
 /* ---------- 描画 ---------- */
-function faceNow() { if (UI.tab === 'co') return 'omote'; if (UI.tab === 'case' || UI.tab === 'team') return 'ura'; return G.slot < 2 ? 'omote' : 'ura'; }
+function faceNow() { if (UI.tab === 'co') return 'omote'; if (UI.tab === 'case' || UI.tab === 'team' || (UI.tab === 'rec' && UI.recTab === 'org')) return 'ura'; return G.slot < 2 ? 'omote' : 'ura'; }
 function render() {
   const app = $('#app');
   if (UI.screen === 'title') { document.body.className = 'ura'; app.innerHTML = vTitle(); return; }
@@ -112,7 +114,7 @@ function render() {
 }
 function vTitle() {
   return '<div class="title"><div class="half omote"><div class="idc">' + CO.name + '株式会社<b>社員証</b>エネルギー・インフラ事業本部</div><p class="lead">昼は商社員として働き、夜は別班として動く。会社の仕事をこなしながら、この国に向けられた脅威を、事が起きる前に止める。</p></div>' +
-    '<div class="half ura"><div class="menu">' + (hasSave() ? '<button class="btn pri" data-a="cont">続きから</button><button class="btn" data-a="newgame" style="text-align:center">最初から</button>' : '<button class="btn pri" data-a="newgame">任務を始める</button>') + '</div><p class="note">この作品はフィクションです。登場する人物・団体・国名・事件はすべて架空のものです。</p></div>' +
+    '<div class="half ura"><div class="menu">' + (hasSave() ? '<button class="btn pri" data-a="cont">続きから</button><button class="btn" data-a="newgame" style="text-align:center">最初から</button>' : '<button class="btn pri" data-a="newgame">任務を始める</button>') + '<button class="lnk" data-a="impo" style="text-align:center">書き出した記録を読み込む</button></div><p class="note">この作品はフィクションです。人物、企業、敵対組織、国名、事件は架空のものです。実在の官庁の名前が出てきますが、作中でのやり取りは創作です。</p></div>' +
     '<div class="mark" aria-hidden="true"><span class="t1">別班</span><span class="t2">別班</span></div><h1 style="position:absolute;left:-9999px">別班 ― 表と裏</h1></div>';
 }
 function gauge(label, v, bad) {
@@ -144,6 +146,7 @@ function alertsList() {
   G.cases.forEach(c => { if (c.capt && c.capt >= G.day) a.push({ t: '「' + c.op + '」の実行役を聴取できる（あと' + (c.capt - G.day + 1) + '日）' }); });
   if (G.st.sta < 30) a.push({ t: '体力が尽きかけている。眠らなければ倒れる', crit: true });
   if (G.st.str >= 80) a.push({ t: 'ストレスが限界に近い。休まなければ動けなくなる', crit: true });
+  G.team.forEach(m => { if (!m.inj && m.fat >= 85 && m.bond < 3) a.push({ t: mdef(m.id).n + 'の疲労が抜けない。週明けまで続くと離脱する', crit: m.burn >= 1 }); });
   const un = activeCases().reduce((n, c) => n + c.intel.filter(i => !i.an).length, 0); if (un) a.push({ t: '未分析の情報が' + un + '件ある' });
   return a;
 }
@@ -177,12 +180,12 @@ function vCase() {
   return h;
 }
 function vCands(c, cat) {
-  const arr = cat === 'who' ? c.sus : c.tg; const s = tally(c, cat); const mx = Math.max.apply(null, s.map(Math.abs).concat([1])); const cf = confOf(s);
+  const arr = cat === 'who' ? c.sus : c.tg; const s = tally(c, cat); const mx = Math.max.apply(null, s.map(Math.abs).concat([1])); const pr = probOf(c, cat), bs = basisOf(c, cat), any = hasAn(c, cat);
   const ttl = c.type === 'mole' ? (cat === 'who' ? '内通者の候補' : '漏洩経路の候補') : (cat === 'who' ? '実行役の候補' : '標的の候補');
-  return '<h2 class="h3">' + ttl + '<small>確度　' + ['まだ判断できない', '低い', '中程度', '高い'][cf] + '</small></h2>' + arr.map((x, i) => {
+  return '<h2 class="h3">' + ttl + '<small>確度　' + CONF_N[bs] + '</small></h2>' + arr.map((x, i) => {
     const v = s[i]; const def = c.intel.find(it => it.cat === cat && it.k === i && it.def);
     return '<div class="cand"><div class="cn"><b>' + x.n + '</b>' + (def ? '<span class="mk ' + (def.sign > 0 ? 'hit' : 'miss') + '">' + (def.sign > 0 ? '確認済み：クロ' : '確認済み：シロ') + '</span>' : '') + (cat === 'where' && c.guard === i ? '<span class="mk miss">警備強化を要請済み</span>' : '') + '</div>' +
-      (x.d ? '<p>' + x.d + '</p>' : '') + '<div class="sc"><span class="scbar"><i class="' + (v < 0 ? 'n' : 'p') + '" style="width:' + (Math.abs(v) / mx * 100) + '%"></i></span><span class="scv">' + fmtS(v) + '</span></div></div>';
+      (x.d ? '<p>' + x.d + '</p>' : '') + '<div class="sc"><span class="scbar"><i class="' + (v < 0 ? 'n' : 'p') + '" style="width:' + (Math.abs(v) / mx * 100) + '%"></i></span><span class="scv">' + fmtS(v) + '</span></div>' + (any ? '<div class="lk">' + likeWord(pr[i]) + '<small>　約' + Math.round(pr[i]) + '%</small></div>' : '') + '</div>';
   }).join('');
 }
 function vCaseDetail(c) {
@@ -190,9 +193,10 @@ function vCaseDetail(c) {
   let h = '<button class="back" data-a="opencase" data-p="0">‹ 案件の一覧へ</button><div class="ph">' + clsStamp(c) + '<h1>「' + c.op + '」</h1><small>' + c.code + '</small></div>' +
     '<dl class="kv"><dt>種別</dt><dd>' + T.n + '</dd><dt>組織</dt><dd>' + esc(orgN(c.org)) + '</dd><dt>証拠</dt><dd>' + c.ev + '　' + (c.auth ? '制圧の承認あり' : '制圧の承認なし') + '</dd></dl>' +
     '<p class="brief">' + c.brief + '</p>';
-  if (c.st !== 'active') return h + '<p><b>' + c.endTxt + '</b>（' + fmtDate(c.endDay) + '）</p><p class="hint">実行役は' + c.sus[c.who].n + '、標的は' + c.tg[c.where].n + 'だった。</p>';
+  if (c.st !== 'active') return h + '<p><b>' + c.endTxt + '</b>（' + fmtDate(c.endDay) + '）</p><p class="hint">実行役は' + c.sus[c.who].n + '、標的は' + c.tg[c.where].n + 'だった。' + (c.decoy && c.decoy.where >= 0 ? c.tg[c.decoy.where].n + 'は、こちらに見せるための陽動だった。' : '') + '</p>';
   h += '<div class="est"><small>推定される決行時期</small><div><b>' + estTxt(c) + '</b><span class="' + (d <= 2 ? 'crit' : '') + '">早ければ' + (d <= 0 ? '今日' : 'あと' + d + '日') + '</span></div></div>';
-  if (known) h += vCands(c, 'who') + vCands(c, 'where') + '<p class="hint" style="margin-top:6px">数字は、分析済みの情報を信頼性で重みづけした集計。支持する情報は加点、否定する情報は減点。</p>';
+  h += vCycle(c);
+  if (known) h += vCands(c, 'who') + vCands(c, 'where') + '<p class="hint" style="margin-top:6px">数字は、分析済みの情報を信頼性で重みづけした集計。支持する情報は加点、否定する情報は減点。言葉と割合は、その集計から出した見込み。確度は、根拠にした情報の確かさ。</p>';
   else h += '<p class="empty" style="margin-top:10px">実行役と標的の候補は、端緒の裏取りが済むと分かる。</p>';
   h += '<h2 class="h3">手がかり<small>押すと手段と実行者を選べる</small></h2><ul class="leads">' + c.leads.map(l => {
     const st = leadState(c, l); const arr = l.pick === 'sus' ? c.sus : c.tg;
@@ -209,12 +213,12 @@ function vCaseDetail(c) {
     const lab = { when: '時期', proof: '証拠', who: c.type === 'mole' ? '人物' : '実行役', where: c.type === 'mole' ? '経路' : '標的' }[it.cat];
     return '<li class="' + (it.flag ? 'flag' : '') + '"><span class="rt" title="' + SRC_NAME[it.src] + '">' + it.src + it.cred + '</span><span><em>' + lab + '</em>' + it.text + (it.flag ? '<b class="fl">欺瞞の疑い</b>' : '') + '</span></li>';
   }).join('') + '</ul>';
-  h += '<h2 class="h3">阻止する<small>決行日より前に動く</small></h2>';
+  h += vSat(c) + '<h2 class="h3">阻止する<small>決行日より前に動く</small></h2>';
   if (!known) h += '<p class="empty">端緒の裏取りが済むと、阻止の手段を選べる。</p>';
   else {
     const canDis = (c.leads[1].done || c.leads[4].done) && c.delayed < 2;
     h += '<div class="acts one">' + btn('op', c.id + '|raid', '別班で制圧する', c.auth ? '司令の承認あり。成果は最も大きいが、露見の危険がある' : '司令の承認がない。独断で動けば信頼を失う') +
-      btn('op', c.id + '|police', '公安へ通報する', c.ev >= 7 ? '安全。証拠は足りている' : '証拠が足りない（' + c.ev + ' / 7）', c.ev < 7) +
+      btn('op', c.id + '|police', '公安へ通報する', c.ev >= polNeed(c) ? '安全。証拠は足りている' : '証拠が足りない（' + c.ev + ' / ' + polNeed(c) + '）', c.ev < polNeed(c)) +
       btn('op', c.id + '|guard', '警備強化を要請する', c.guard >= 0 ? '要請済み：' + c.tg[c.guard].n : '標的の読みが当たれば、決行されても被害を抑えられる') +
       btn('op', c.id + '|disrupt', '攪乱工作で時間を稼ぐ', canDis ? '決行を数日遅らせる' : c.delayed >= 2 ? 'これ以上は遅らせられない' : '資金か調達経路の手がかりが必要', !canDis) + '</div>';
   }
@@ -228,19 +232,21 @@ function memberStatus(m) {
   if (t.k === 'lead') { const c = caseById(t.cid); return '「' + c.op + '」' + c.leads[t.li].n + '　あと' + t.left + '枠'; }
   if (t.k === 'train') return SKN[t.sk] + 'の訓練中　あと' + t.left + '枠';
   if (t.k === 'ana') return '「' + caseById(t.cid).op + '」を分析中　あと' + t.left + '枠';
+  if (t.k === 'sat') return '「' + caseById(t.cid).op + '」' + SAT[t.kind].n + '　あと' + t.left + '枠';
+  if (t.k === 'lend') return '関係機関に貸し出し中　あと' + t.left + '枠';
   return '休養中　あと' + t.left + '枠';
 }
 function skLine(sk) { const mx = Math.max.apply(null, Object.values(sk)); return '<div class="sks">' + Object.keys(SKN).map(k => '<span class="' + (sk[k] === mx ? 'top' : '') + '">' + SKN[k] + '<b>' + sk[k] + '</b></span>').join('') + '</div>'; }
 function vTeam() {
   const tb = UI.teamTab;
-  let h = '<div class="ph"><h1>班</h1><small>工作資金 ' + G.bp.funds + '万円</small></div><div class="seg">' + [['team', '班員'], ['asset', '協力者'], ['gear', '装備'], ['self', '自分']].map(x => '<button data-a="teamtab" data-p="' + x[0] + '" class="' + (tb === x[0] ? 'on' : '') + '">' + x[1] + '</button>').join('') + '</div>';
+  let h = '<div class="ph"><h1>班</h1><small>工作資金 ' + G.bp.funds + '万円</small></div><div class="seg">' + [['team', '班員'], ['asset', '協力者'], ['con', '伝手'], ['gear', '装備'], ['self', '自分']].map(x => '<button data-a="teamtab" data-p="' + x[0] + '" class="' + (tb === x[0] ? 'on' : '') + '">' + x[1] + '</button>').join('') + '</div>';
   if (tb === 'team') {
     h += '<p class="hint" style="margin-bottom:10px">班員に任せた仕事は、あなたの時間を使わずに進む。待機中の班員は、あなたが現場に出るとき支援に付く。</p>';
     G.team.forEach(m => {
       const d = mdef(m.id); const idle = !m.task && !m.inj;
       h += '<div class="row"><div class="r1"><b>' + d.n + '</b><small>' + d.role + '</small><span class="st">' + memberStatus(m) + '</span></div><p>' + d.d + '</p>' + skLine(m.sk) +
-        '<div class="mini"><span>疲労</span>' + bar(m.fat, 100) + '<span>' + m.fat + '</span></div><div class="rb">' +
-        (idle ? btn('mrest', m.id, '休ませる') + btn('mtrain', m.id, '訓練させる') : m.task ? btn('mcancel', m.id, '任務を取り消す') : '') + '</div></div>';
+        '<div class="mini"><span>疲労</span>' + bar(m.fat, 100) + '<span>' + m.fat + '</span></div><div class="mini"><span>絆</span>' + pips(m.bond, 3) + '<span>' + (m.bond >= 3 ? '深い' : m.talkW ? '今週は話した' : '') + '</span></div><div class="rb">' +
+        (idle ? btn('mrest', m.id, '休ませる') + btn('mtrain', m.id, '訓練させる') : m.task && m.task.k !== 'lend' ? btn('mcancel', m.id, '任務を取り消す') : '') + (m.inj ? '' : btn('mtalk', m.id, '話を聞く', '', !!m.talkW)) + '</div></div>';
     });
     const next = TEAM_DEF.find(t => !member(t.id));
     if (next) h += '<p class="empty">別班での役職が上がると、班員が増える。</p>';
@@ -249,16 +255,18 @@ function vTeam() {
     h += '<p class="hint" style="margin-bottom:10px">協力者は、自分の分野の手がかりを内側から探れる。発掘、評価、醸成、獲得の順に進める。</p><h2 class="h3" style="margin-top:0">運用中</h2>';
     if (!act.length) h += '<p class="empty">運用中の協力者はいない。</p>';
     act.forEach(a => {
-      h += '<div class="row"><div class="r1"><b>「' + a.code + '」</b><small>' + a.job + '</small><span class="chip">' + TAGS[a.tag] + '</span></div><p>動機　' + MICE[a.mot] + '　／　信頼性　' + a.relb + '　／　最後の接触　' + (G.day - a.lastMeet) + '日前' + (a.task ? '　／　任務中' : '') + (a.odd ? '　／　<b>不審な点あり</b>' : '') + '</p>' +
-        '<div class="mini"><span>関係</span>' + bar(a.rel, 100) + '<span>' + a.rel + '</span></div><div class="mini"><span>露見の危険</span>' + bar(a.risk, 100) + '<span>' + a.risk + '</span></div><div class="rb">' + btn('ameet', a.id, '会う') + (a.odd ? btn('aplay', a.id, '逆用する') : '') + btn('adismiss', a.id, '関係を切る') + '</div></div>';
+      h += '<div class="row"><div class="r1"><b>「' + a.code + '」</b><small>' + a.job + '</small><span class="chip">' + TAGS[a.tag] + '</span></div><p>動機　' + MICE[a.mot] + '　／　信頼性　' + a.relb + '　／　最後の接触　' + (G.day - a.lastMeet) + '日前' + (a.task ? '　／　任務中' : '') + (a.vet ? '　／　査定済み' : '') + (a.odd ? '　／　<b>不審な点あり</b>' : '') + '</p>' +
+        '<div class="mini"><span>関係</span>' + bar(a.rel, 100) + '<span>' + a.rel + '</span></div><div class="mini"><span>露見の危険</span>' + bar(a.risk, 100) + '<span>' + a.risk + '</span></div><div class="rb">' + btn('ameet', a.id, '会う') + btn('avet', a.id, '査定する') + (a.odd ? btn('aplay', a.id, '逆用する') : '') + btn('adismiss', a.id, '関係を切る') + '</div></div>';
     });
     h += '<h2 class="h3">候補</h2>';
     cand.forEach(a => {
       const mot = a.as === 2 ? MICE[a.mot] : a.as === 1 ? [a.mot, a.alt].sort().map(k => MICE[k]).join(' か ') : 'まだ見極めていない';
-      h += '<div class="row"><div class="r1"><b>' + a.job + '</b><span class="chip">' + TAGS[a.tag] + '</span></div><p>動機　' + mot + (a.as === 2 ? '　／　信頼性　' + a.relb : '') + (a.odd ? '　／　<b>不審な点あり</b>' : '') + '</p>' +
+      h += '<div class="row"><div class="r1"><b>' + a.job + '</b><span class="chip">' + TAGS[a.tag] + '</span></div><p>動機　' + mot + (a.as === 2 ? '　／　信頼性　' + a.relb : '') + (a.odd ? '　／　<b>不審な点あり</b>' : '') + '</p>' + (a.as >= 1 ? '<p>人柄　' + RAS[a.resp].t + (a.respK ? '（「' + RAS[a.resp].p + '」が効く）' : '') + '</p>' : '') +
         '<div class="mini"><span>関係</span>' + bar(a.rel, 100) + '<span>' + a.rel + '</span></div><div class="rb">' + btn('aassess', a.id, '評価する', '', a.as === 2) + btn('adevelop', a.id, '関係を深める') + btn('arecruit', a.id, '獲得を試みる') + (a.odd ? btn('aplay', a.id, '逆用する') : '') + btn('adismiss', a.id, '見送る') + '</div></div>';
     });
     h += btn('aspot', null, '協力者の候補を探す', 'この時間帯を使う。分野を選んで、近づけそうな人物を探す', cand.length >= 4, 'pri');
+  } else if (tb === 'con') {
+    h += vContacts();
   } else if (tb === 'gear') {
     h += '<p class="hint" style="margin-bottom:10px">装備は班で共有する。調達に時間はかからない。</p>';
     GEAR.forEach(g => { const own = G.gear[g.id]; h += '<div class="row"><div class="r1"><b>' + g.n + '</b><span class="st">' + (own ? '保有' : g.cost + '万円') + '</span></div><p>' + g.d + '</p>' + (own ? '' : '<div class="rb">' + btn('buy', g.id, '調達する', '', G.bp.funds < g.cost) + '</div>') + '</div>'; });
@@ -266,6 +274,7 @@ function vTeam() {
     const bg = BACKGROUNDS.find(b => b.id === G.bg);
     h += '<dl class="kv"><dt>表の名前</dt><dd>' + esc(G.name) + '（' + esc(coN()) + '　' + CO_RANK[G.co.rank] + '）</dd><dt>裏の名前</dt><dd>「' + esc(G.code) + '」（別班　' + BP_RANK[G.bp.rank] + '）</dd><dt>経歴</dt><dd>' + bg.n + '</dd></dl><h2 class="h3">技能<small>使うほど伸びる。訓練は一つの時間帯を使う</small></h2>';
     Object.keys(SKN).forEach(k => { const need = 5 + G.sk[k] * 4; h += '<div class="skill"><span>' + SKN[k] + '</span><b class="lv">' + G.sk[k] + '</b><span><small>' + SKD[k] + '</small>' + bar(G.sk[k] >= 10 ? 1 : G.xp[k], G.sk[k] >= 10 ? 1 : need) + '</span>' + btn('train', k, '訓練', '', G.sk[k] >= 10) + '</div>'; });
+    h += '<div class="rb">' + btn('kim', null, '観察と記憶の訓練', '見たものを覚え、問いに答える。監視と分析が伸びる') + '</div>' + vRules();
   }
   return h;
 }
@@ -275,23 +284,26 @@ function stageBar(d) { return '<div class="stage">' + STG.map((s, i) => '<i clas
 /* ---- 記録 ---- */
 function vRec() {
   const tb = UI.recTab;
-  let h = '<div class="ph"><h1>記録</h1></div><div class="seg">' + [['log', '経過'], ['org', '組織'], ['gl', '用語'], ['how', '手引き'], ['ed', '編集'], ['set', '設定']].map(x => '<button data-a="rectab" data-p="' + x[0] + '" class="' + (tb === x[0] ? 'on' : '') + '">' + x[1] + '</button>').join('') + '</div>';
+  let h = '<div class="ph"><h1>記録</h1></div><div class="seg six">' + [['log', '経過'], ['org', '組織'], ['cal', '暦'], ['gl', '用語'], ['how', '手引'], ['lib', '資料'], ['ed', '編集'], ['set', '設定']].map(x => '<button data-a="rectab" data-p="' + x[0] + '" class="' + (tb === x[0] ? 'on' : '') + '">' + x[1] + '</button>').join('') + '</div>';
   if (tb === 'log') h += '<ul class="log">' + G.log.slice(0, 80).map(l => '<li class="' + l.k + '"><time>' + fmtDate(l.d) + ' ' + SLOTN[l.s] + '</time><span>' + l.t + '</span></li>').join('') + '</ul>';
+  else if (tb === 'org' && UI.orgK && G.orgs[UI.orgK]) h += vNet(UI.orgK);
   else if (tb === 'org') {
     Object.keys(ORGS).forEach(k => {
       const o = ORGS[k], s = G.orgs[k]; if (o.hidden && !G.story.a) return;
       const e = G.ed.orgs[k];
       h += '<div class="row"><div class="r1"><b>' + esc(e.n) + '</b><small>' + esc(e.kind) + '</small>' + (s.dead ? '<span class="st">無力化</span>' : '') + '</div><p>' + esc(e.d) + '</p>' +
-        (o.hidden ? '' : '<div class="mini"><span>活動力</span>' + pips(s.str, 6, 'd') + '</div><div class="mini"><span>解明度</span>' + bar(s.know, 100) + '<span>' + s.know + '</span></div>') + '</div>';
+        (o.hidden ? '' : '<div class="mini"><span>活動力</span>' + pips(s.str, 6, 'd') + '</div><div class="mini"><span>解明度</span>' + bar(s.know, 100) + '<span>' + s.know + '</span></div><div class="rb">' + btn('orgnet', k, '相関図を開く') + '</div>') + '</div>';
     });
     h += '<p class="hint">阻止するたびに組織の活動力は落ち、解明度が上がる。確保した実行役を聴取すると、解明はさらに進む。解明度が60を超えた組織の案件は、候補が最初から分かる。</p>';
   } else if (tb === 'gl') h += '<dl class="gl">' + GLOSSARY.map(g => '<dt>' + g[0] + '</dt><dd>' + g[1] + '</dd>').join('') + '</dl>';
   else if (tb === 'how') h += '<dl class="gl">' + HOWTO.map(g => '<dt>' + g[0] + '</dt><dd>' + g[1] + '</dd>').join('') + '</dl>';
+  else if (tb === 'cal') h += vCal();
+  else if (tb === 'lib') h += vLib();
   else if (tb === 'ed') h += vEdit();
   else {
     const b = G.bp;
     h += '<dl class="kv"><dt>制圧</dt><dd>' + b.won + ' 件</dd><dt>検挙</dt><dd>' + b.police + ' 件</dd><dt>未遂にとどめた</dt><dd>' + b.mitig + ' 件</dd><dt>防げなかった</dt><dd>' + b.lost + ' 件</dd><dt>成約した商談</dt><dd>' + G.co.closed + ' 件</dd><dt>難しさ</dt><dd>' + G.cfg.label + '</dd></dl>' +
-      '<p class="hint" style="margin:14px 0 8px">進行は、行動するたびにこの端末に自動で保存される。</p>' + btn('reset', null, '記録を消して最初からやり直す', '', false, 'danger') + '<p class="hint" style="margin-top:18px">この作品はフィクションです。登場する人物・団体・国名・事件はすべて架空のものです。</p>';
+      '<p class="hint" style="margin:14px 0 8px">進行は、行動するたびにこの端末に自動で保存される。</p>' + btn('reset', null, '記録を消して最初からやり直す', '', false, 'danger') + vBackup() + '<p class="hint" style="margin-top:18px">この作品はフィクションです。人物、企業、敵対組織、国名、事件は架空のものです。実在の官庁の名前が出てきますが、作中でのやり取りは創作です。</p>';
   }
   return h;
 }
@@ -311,10 +323,10 @@ function vOver() {
 /* =========================================================
    操作
    ========================================================= */
-A.tab = p => { UI.tab = p; if (p === 'case') UI.caseId = null; render(); scrollTo(0, 0); };
+A.tab = p => { UI.tab = p; if (p === 'case') UI.caseId = null; if (p === 'rec') UI.orgK = null; render(); scrollTo(0, 0); };
 A.goteam = p => { UI.tab = 'team'; UI.teamTab = p; render(); scrollTo(0, 0); };
 A.teamtab = p => { UI.teamTab = p; render(); };
-A.rectab = p => { UI.recTab = p; render(); };
+A.rectab = p => { UI.recTab = p; UI.orgK = null; render(); };
 A.cotab = p => { UI.coTab = p; render(); };
 A.goco = p => { UI.tab = 'co'; UI.coTab = p; render(); scrollTo(0, 0); };
 A.opencase = p => { UI.caseId = +p || null; UI.tab = 'case'; render(); scrollTo(0, 0); };
@@ -345,9 +357,9 @@ A.newbiz = () => {
   modal({ t: '新規開拓', cls: 'omote', h: '<p>どこで商談を探すか。海外の商談ができれば、その都市へ出張できる。</p>', btns: [{ l: '国内<small>対人　成功率 ' + selfPct('hu', 4, 0) + '%</small>', f: () => actNewBiz('jp') }].concat(Object.keys(CITIES).map(k => ({ l: CITIES[k] + '<small>語学　成功率 ' + selfPct('la', 4, 0) + '%' + (cc[k] ? '　「' + cc[k] + '」の手がかりがある' : '') + '</small>', f: () => actNewBiz(k) }))).concat([{ l: '戻る', c: 'lnk' }]) });
 };
 A.trip = () => {
-  const cc = caseCities(); const cities = [...new Set(G.co.deals.map(d => d.city).filter(c => c !== 'jp').concat(G.co.rank >= 2 ? Object.keys(cc) : []))];
+  const cc = caseCities(); const cities = [...new Set(G.co.deals.map(d => d.city).filter(c => c !== 'jp').concat(G.co.rank >= 2 ? Object.keys(cc) : []).concat(G.co.invs.map(v => INV_POOL[v.i].city).filter(c => c !== 'jp')))];
   if (!cities.length) return modal({ t: '出張に出る', cls: 'omote', h: '<p>出張の名目になる海外の商談がない。「新規開拓」で海外の引合いを作るか、課長から回ってくるのを待つ。</p>', btns: [{ l: '戻る' }] });
-  modal({ t: '出張に出る', cls: 'omote', h: '<p>今日の残りは移動に使い、明日から3日間を現地で過ごす。その間、国内の現場には出られない。班員は国内で動き続ける。</p>', btns: cities.map(k => ({ l: CITIES[k] + (cc[k] ? '<small>「' + cc[k] + '」の手がかりがある</small>' : ''), f: () => actTrip(k) })).concat([{ l: 'やめる', c: 'lnk' }]) });
+  modal({ t: '出張に出る', cls: 'omote', h: '<p>今日の残りは移動に使い、明日から3日間を現地で過ごす。その間、国内の現場には出られない。班員は国内で動き続ける。</p>', btns: cities.map(k => ({ l: CITIES[k] + '<small>' + (cc[k] ? '「' + cc[k] + '」の手がかりがある。' : '') + '防諜は' + ['', '緩い', '厳しい', '非常に厳しい'][CITY_INFO[k].ci] + '。' + CITY_INFO[k].n + '</small>', f: () => actTrip(k) })).concat([{ l: 'やめる', c: 'lnk' }]) });
 };
 
 /* ---- 休 ---- */
@@ -393,9 +405,10 @@ function leadSheet(cid, li, pk) {
   if (expPen()) h += '<p class="warn-t">露見度が高く、相手はこちらの存在を前提に動いている（難度 +' + expPen() + '）</p>';
   if (accOk(l.tag)) h += '<p class="hint">商談で得た' + TAGS[l.tag] + '分野の伝手が使える（成功率 +12%）。</p>';
   if (l.abroad) h += '<p class="hint">この手がかりは' + CITIES[l.abroad] + 'にある。' + (here ? 'いま現地にいる。' : '自分で動くには出張が必要。班員の派遣には30万円と余分な日数がかかる。') + '</p>';
+  if (l.abroad && cityAdj(l.abroad)) h += '<p class="warn-t">' + CITIES[l.abroad] + 'は防諜が厳しい。現場に出る手段と侵入は、難度が ' + cityAdj(l.abroad) + ' 上がる。</p>';
   if (isWorkSlot() && !G.trip) h += '<p class="warn-t">いまは勤務時間。自分で動くと社内の疑念が上がる。班員や協力者に任せれば、あなたの時間は使わない。</p>';
   Object.keys(l.m).forEach(k => {
-    const M = METHODS[k]; const diff = l.m[k] + l.alert + expPen(); const noW = (M.warrant && G.bp.warrants <= 0) || (M.cost && G.bp.funds < M.cost);
+    const M = METHODS[k]; const diff = l.m[k] + l.alert + expPen() + (l.abroad && M.exp >= 3 ? cityAdj(l.abroad) : 0); const noW = (M.warrant && G.bp.warrants <= 0) || (M.cost && G.bp.funds < M.cost);
     h += '<div class="mth"><h3>' + M.n + '<small>難度 ' + diff + '　' + SKN[M.sk] + '</small></h3><p>' + M.d + (M.warrant ? '（承認枠 残り' + G.bp.warrants + '件）' : '') + '</p><div class="who">';
     if (k === 'asset') {
       const as = G.assets.filter(a => a.stage === 3 && a.tag === l.tag);
@@ -434,7 +447,7 @@ function opSheet(keep) {
     const sk = G.sk.an >= G.sk.te ? 'an' : 'te';
     return modal({ t: '攪乱工作で時間を稼ぐ', cls: 'ura', h: '<p>掴んだ資金と物資の流れに細工をして、相手の準備を遅らせる。阻止にはならないが、決行を数日先へ延ばせる。</p><p class="hint">' + SKN[sk] + '　成功率 ' + selfPct(sk, 3 + c.sev - 2 + c.delayed * 2, G.gear.ws ? 8 : 0) + '%</p>' + wkWarn(), btns: [{ l: '実行する', c: 'pri', f: () => actDisrupt(c.id) }, { l: 'やめる', c: 'lnk' }] });
   }
-  const needW = o.k !== 'guard'; const sw = tally(c, 'who'), st = tally(c, 'where');
+  const needW = o.k !== 'guard'; const sw = tally(c, 'who'), st = tally(c, 'where'), pw = probOf(c, 'who'), pt = probOf(c, 'where');
   const name = { raid: '別班で制圧する', police: '公安へ通報する', guard: '警備強化を要請する' }[o.k];
   const desc = {
     raid: '実行の直前を押さえる。実行役と標的の読みが両方当たっていれば、準備の整った状態で踏み込める。片方だけなら難しくなり、両方外れれば空振りに終わる。',
@@ -442,8 +455,8 @@ function opSheet(keep) {
     guard: '標的とみた場所の警備を、非公式に強めさせる。読みが当たれば、決行されても被害は抑えられる。計画そのものは止まらない。'
   }[o.k];
   let h = '<p>' + desc + '</p>'; let block = '';
-  if (needW) h += '<div class="pickl"><h3>' + (c.type === 'mole' ? '内通者は誰か' : '実行役は誰か') + '</h3>' + c.sus.map((x, i) => btn('opw', i, x.n, '分析の集計 ' + fmtS(sw[i]), false, o.w === i ? 'on' : '')).join('') + '</div>';
-  h += '<div class="pickl"><h3>' + (c.type === 'mole' ? '漏洩の経路はどれか' : '標的はどこか') + '</h3>' + c.tg.map((x, i) => btn('opt', i, x.n, '分析の集計 ' + fmtS(st[i]), false, o.t === i ? 'on' : '')).join('') + '</div>';
+  if (needW) h += '<div class="pickl"><h3>' + (c.type === 'mole' ? '内通者は誰か' : '実行役は誰か') + '</h3>' + c.sus.map((x, i) => btn('opw', i, x.n, '分析の集計 ' + fmtS(sw[i]) + (hasAn(c, 'who') ? '　' + likeWord(pw[i]) : ''), false, o.w === i ? 'on' : '')).join('') + '</div>';
+  h += '<div class="pickl"><h3>' + (c.type === 'mole' ? '漏洩の経路はどれか' : '標的はどこか') + '</h3>' + c.tg.map((x, i) => btn('opt', i, x.n, '分析の集計 ' + fmtS(st[i]) + (hasAn(c, 'where') ? '　' + likeWord(pt[i]) : ''), false, o.t === i ? 'on' : '')).join('') + '</div>';
   if (o.k === 'raid') {
     if (!c.auth) h += '<p class="warn-t">司令の承認がない。独断で動けば別班の信頼を失う（-6）。対面で司令と接触すれば、証拠5以上の案件は承認される。</p>';
     if (T.abroad && !(G.trip && G.trip.city === c.city)) block = CITIES[c.city] + 'に出張していなければ、現地で動けない。';
