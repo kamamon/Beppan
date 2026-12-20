@@ -5,7 +5,7 @@
 function ckey(n, city) { return n + '@' + city; }
 function mkDeal(city, cl) {
   let c = city;
-  if (!c) c = Math.random() < 0.55 ? pick(Object.keys(CITIES)) : 'jp';
+  if (!c) c = Math.random() < 0.55 ? pick(openCities()) : 'jp';
   let pool = GOODS.filter(x => c === 'jp' ? !x.ab : !x.jp);
   if (cl) { const p2 = pool.filter(x => x.tag === cl.tag); if (p2.length) pool = p2; }
   const g = pick(pool);
@@ -16,7 +16,7 @@ function mkDeal(city, cl) {
   else if (known) { risk = known.risk; front = known.front; cr = !!known.cr; cr2 = !!known.cr2; fk = !!known.fk; }
   else {
     risk = Math.random() < 0.6 ? 0 : Math.random() < 0.7 ? 1 : 2;
-    const fronts = ['kurogane', 'verna', 'zero'].filter(k => G.orgs[k] && G.orgs[k].str > 0);
+    const fronts = frontOrgs();
     front = risk >= 1 && fronts.length && Math.random() < 0.3 ? pick(fronts) : null;
     G.co.crisk[ckey(name, c)] = { risk, front, cr: false, cr2: false, fk: false };
   }
@@ -28,6 +28,7 @@ function dealPct(d, o) {
   let b = 0; if (G.trip && G.trip.city === d.city) b += 15; if (G.co.bonus) b += 10;
   if (o[1] === 'cv' && d.stg === 1) b += Math.round((G.co.rel.boss - 50) / 3);
   const c = G.co.clients.find(x => x.n === d.cl && x.city === d.city); if (c && c.rel >= 60) b += 8;
+  if (d.stg === 3 && G.co.rel.sakaki >= 60) b += 6;
   return selfPct(o[1], o[2] + (d.stg === 4 && d.city !== 'jp' ? INCO[d.inco == null ? 1 : d.inco].diff : 0), b);
 }
 /* いまの段階を進められない理由（なければ空） */
@@ -88,7 +89,7 @@ function actNewBiz(city) {
 /* 与信調査（deep: 出資者まで洗う） */
 function actCredit(id, deep) {
   const d = G.co.deals.find(x => x.id === +id); if (!d) return;
-  const g = rollGrade(selfPct('an', deep ? 5 : 4, accOk('bank') ? 12 : 0), false); const tz = tired();
+  const g = rollGrade(selfPct('an', deep ? 5 : 4, (accOk('bank') ? 12 : 0) + (G.co.rel.kuga >= 60 ? 6 : 0)), false); const tz = tired();
   ch({ sta: -7, str: 2, sus: -1 }); gainXp('an', g >= 2 ? 1 : 0.5); let h;
   if (!deep) {
     if (g >= 1) { d.cr = true; h = '<p>' + d.cl + 'の与信：<b>' + RISK_N[d.risk] + '</b>。' + RISK_D[d.risk] + '</p>' + (d.risk >= 1 ? '<p class="hint">出資者まで洗えば、資金の出どころが分かるかもしれない。</p>' : ''); }
@@ -128,7 +129,7 @@ function taskDone(t) {
   if (t.deal) { const d = G.co.deals.find(x => x.id === t.deal); if (d) { if (t.k === 'ringi') d.ringi = true; if (t.k === 'export') d.exp = true; h += '<p>商談「' + d.n + '」を先へ進められる。</p>'; } }
   if (t.k === 'invplan') h += invStart(t.inv);
   if (t.k === 'invcheck') h += invCheck(t.inv);
-  if (D.syn) { const c = activeCases().find(x => D.syn.includes(x.type) && x.leads[0].done); if (c) { c.ev += 1; h += '<p>書類を読むうちに、追っている「' + c.op + '」の手口に通じる点に気づいた（証拠 +1）。</p>'; } }
+  if (D.syn) { const c = activeCases().find(x => D.syn.includes(famOf(x.type)) && x.leads[0].done); if (c) { c.ev += 1; h += '<p>書類を読むうちに、追っている「' + c.op + '」の手口に通じる点に気づいた（証拠 +1）。</p>'; } }
   return h;
 }
 function actTask(id) {

@@ -365,3 +365,8 @@ textarea.bk { width: 100%; font: 12px/1.4 ui-monospace, Menlo, Consolas, monospa
 .egrp.lib > p { margin-top: 9px; font-size: 13.5px; line-height: 1.7; }
 .egrp.lib > p:last-child { margin-bottom: 12px; }
 .pickl .btn.on small { color: var(--ink); }
+
+/* ---------- 章と、場面の場所 ---------- */
+.beat .plc { font-size: 13px; line-height: 1.6; color: var(--sub); margin-bottom: 6px; display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; }
+.row.chap { border-left: 3px solid var(--shu); }
+.row.chap .hint { margin-top: 6px; }

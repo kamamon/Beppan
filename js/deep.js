@@ -246,13 +246,13 @@ function favOk(fk) {
 }
 function favTargets(fk) {
   const F = FAVORS[fk], ac = activeCases();
-  if (F.need === 'org') return Object.keys(ORGS).filter(k => !ORGS[k].hidden && !G.orgs[k].dead && G.orgs[k].know < 100).map(k => ({ id: k, l: orgN(k), s: '解明度 ' + G.orgs[k].know }));
+  if (F.need === 'org') return Object.keys(ORGS).filter(k => !ORGS[k].hidden && orgOn(k) && !G.orgs[k].dead && G.orgs[k].know < 100).map(k => ({ id: k, l: orgN(k), s: '解明度 ' + G.orgs[k].know }));
   if (F.need === 'deal') return G.co.deals.filter(d => !d.fk && !d.cr2).map(d => ({ id: d.id, l: d.n, s: d.cl }));
   let cs = [];
   if (fk === 'pol') cs = ac.filter(c => c.leads[0].done && !c.polEase);
   else if (F.lead != null) cs = ac.filter(c => (fk === 'acct' || !TYPES[c.type].special) && leadState(c, c.leads[F.lead]) === 'open');
   else if (fk === 'post') cs = ac.filter(c => c.leads.some(l => l.abroad && !l.done && !l.busy));
-  else if (fk === 'sea') cs = ac.filter(c => SEA_TYPES.includes(c.type) && !c.seaD);
+  else if (fk === 'sea') cs = ac.filter(c => SEA_TYPES.includes(famOf(c.type)) && !c.seaD);
   else if (fk === 'fusion') cs = ac.filter(c => c.leads[0].done);
   return cs.map(c => ({ id: c.id, l: '「' + c.op + '」', s: TYPES[c.type].n + (F.lead != null ? '　' + c.leads[F.lead].n : '') }));
 }
@@ -355,7 +355,7 @@ function actKim(score) {
 function actSwim(id) {
   const d = G.co.deals.find(x => x.id === +id); if (!d || !d.fk || d.swim || !G.orgs[d.front] || G.orgs[d.front].dead) return;
   const ts = ORGS[d.front].types.filter(t => ['smuggle', 'arms', 'radio', 'tech', 'launder'].includes(t));
-  const c = genCase({ org: d.front, type: ts.length ? pick(ts) : pick(ORGS[d.front].types) });
+  const c = genCase({ org: d.front, type: varPick(ts.length ? pick(ts) : pick(ORGS[d.front].types)) });
   if (!c.leads[0].done) { c.leads[0].done = true; c.ev += 2; }
   if (!c.leads[4].done) { c.leads[4].done = true; addIntel(c, 'proof', 'A', { raw: '取引書類の写し' }); }
   d.swim = c.id; d.probe = true; c.swim = d.id;
@@ -377,7 +377,7 @@ function deepDay() {
   if (G.rules.route) { s.exp = Math.max(0, s.exp - 1); s.sta = Math.max(0, s.sta - 2); }
   const ind = []; activeCases().forEach(c => { indCheck(c).forEach(x => ind.push(x)); });
   if (ind.length) Q.push({ t: '兆候', cls: 'ura', h: '<p>見張っていた動きに、変化があった。</p><ul class="got">' + ind.map(x => '<li>' + x + '</li>').join('') + '</ul><p class="hint">兆候は、計画がどの段階まで進んだかを示す。</p>' });
-  Object.keys(ORGS).forEach(k => {
+  Object.keys(ORGS).filter(orgOn).forEach(k => {
     netSync(k).forEach(nd => {
       const R = NET_ROLES[nd.r];
       if (nd.st === 2) { logAdd(orgN(k) + 'の' + R.n + '「' + nd.n + '」の身元を特定した。', 'ura'); Q.push({ t: '身元の特定', cls: 'ura', h: '<p>' + orgN(k) + 'の<b>' + R.n + '</b>は、「' + nd.n + '」と呼ばれる人物だと分かった。</p><p>' + R.d + '</p><p class="hint">「記録」の「組織」から相関図を開くと、この人物を狙う作戦を立てられる。</p>' }); }
@@ -408,7 +408,7 @@ function deepMonth() {
     return true;
   });
   if ((co.rank >= 1 || co.closed >= 1) && co.invs.length < 3 && G.day >= co.nextInv && !co.tasks.some(t => t.k === 'invplan')) {
-    const pool = INV_POOL.map((_, i) => i).filter(i => !co.invs.some(v => v.i === i));
+    const oc = openCities(); const pool = INV_POOL.map((_, i) => i).filter(i => !co.invs.some(v => v.i === i) && (INV_POOL[i].city === 'jp' || oc.includes(INV_POOL[i].city)));
     if (pool.length) { co.nextInv = G.day + 40; Q.push({ inv: pick(pool) }); }
   }
   return h;
@@ -419,7 +419,7 @@ function deepClose(c, st) {
   if (st === 'police') favGain('police', 2);
   if (st === 'won' && c.city) favGain('mofa', 1);
   if (ok && c.sev >= 4) favGain('nib', 1);
-  if (ok && SEA_TYPES.includes(c.type)) favGain('jcg', 1);
+  if (ok && SEA_TYPES.includes(famOf(c.type))) favGain('jcg', 1);
   if (ok && c.swim) { favGain('meti', 1); favGain('customs', 1); }
   if (c.type === 'mole' && /氷室/.test(c.sus[c.who].n)) { G.flags.himuroOut = 1; const p = G.bp.contacts.police; if (p) { p.rel = 30; p.fav = 0; } }
 }

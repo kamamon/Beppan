@@ -49,6 +49,7 @@ function flush() {
   if (!q) { if (G && G.over && UI.screen === 'game') { UI.screen = 'over'; render(); scrollTo(0, 0); } return; }
   if (q.ev) return showEvent(q.ev);
   if (q.ending) return showEnding();
+  if (q.chend) return showChEnd(q.chend);
   if (q.ask) return showAsk(q.ask);
   if (q.inv != null) return showInvOffer(q.inv);
   modal({ t: q.t, h: q.h, cls: q.cls });
@@ -90,7 +91,7 @@ function showScene() {
   if (S.done) h += '<div class="fin ' + (S.grade >= 1 ? 'ok' : 'ng') + '"><h3>' + gn[S.grade] + '</h3><button class="btn pri" data-a="scEnd">結果を確認する</button></div>';
   else {
     const b = S.beats[S.r];
-    h += '<div class="beat"><small>場面 ' + (S.r + 1) + ' / ' + S.beats.length + '</small><p>' + b.t + '</p></div><div class="opts">' +
+    h += '<div class="beat"><small>場面 ' + (S.r + 1) + ' / ' + S.beats.length + '</small>' + (b.p ? '<p class="plc">' + b.p + (b.h || []).map(x => '<span class="chip">' + x + '</span>').join('') + '</p>' : '') + '<p>' + b.t + '</p></div><div class="opts">' +
       b.o.map((o, i) => { const ok = optOk(o); return '<button class="btn" data-a="sc" data-p="' + i + '"' + (ok ? '' : ' disabled') + '>' + o[0] + '<small>' + SKN[o[1]] + '　' + (!ok ? optNeed(o) : b.hide ? '相手の動機に合えば通る' : '成功率 ' + sceneOptPct(o) + '%') + '</small></button>'; }).join('') +
       '</div><button class="lnk" data-a="scAbort">ここで切り上げる</button>';
   }
@@ -125,7 +126,7 @@ function vHeader(f) {
   const s = G.st;
   return '<header class="hd"><div class="faces"><div class="face omote ' + (f === 'omote' ? 'on' : '') + '"><span class="fk">表</span><span class="fn">' + esc(coN()) + '　' + CO_RANK[G.co.rank] + '</span><span class="fv">評価 <b>' + Math.round(G.co.ev) + '</b></span></div>' +
     '<div class="face ura ' + (f === 'ura' ? 'on' : '') + '"><span class="fk">裏</span><span class="fn">別班　' + BP_RANK[G.bp.rank] + '</span><span class="fv">信頼 <b>' + Math.round(G.bp.trust) + '</b></span></div></div>' +
-    '<div class="when"><b>' + fmtDateW(G.day) + '</b><span class="slot">' + SLOTN[G.slot] + '</span>' + (G.trip ? '<span class="chip">' + CITIES[G.trip.city] + 'に出張中</span>' : '') + '<span class="dayn">' + (G.day + 1) + '日目</span></div>' +
+    '<div class="when"><b>' + fmtDateW(G.day) + '</b><span class="slot">' + SLOTN[G.slot] + '</span>' + (G.trip ? '<span class="chip">' + CITIES[G.trip.city] + 'に出張中</span>' : '') + '<span class="chip">第' + KAN[chNow()] + '章</span><span class="dayn">' + (G.day + 1) + '日目</span></div>' +
     '<div class="gs">' + gauge('体力', s.sta, false) + gauge('ストレス', s.str, true) + gauge('露見度', s.exp, true) + gauge('疑念', s.sus, true) + gauge('脅威度', G.threat, true) + '</div></header>';
 }
 function vTabs() {
@@ -174,8 +175,8 @@ function vCase() {
   });
   h += vMissions();
   if (cl.length) {
-    h += '<h2 class="h3">終結した案件</h2><ul class="closed">' + cl.map(x => '<li><span>「' + x.op + '」' + TYPES[x.type].n + '</span><span class="r ' + (x.st === 'won' || x.st === 'police' ? 'ok' : 'ng') + '">' + x.endTxt + '</span>' +
-      (x.capt && x.capt >= G.day ? '<button class="btn" data-a="interro" data-p="' + x.id + '" style="min-height:40px;margin-top:4px">実行役を聴取する<small>あと' + (x.capt - G.day + 1) + '日。組織の解明が進む</small></button>' : '') + '</li>').join('') + '</ul>';
+    h += '<h2 class="h3">終結した案件</h2><ul class="closed">' + cl.slice(0, 30).map(x => '<li><span>「' + x.op + '」' + TYPES[x.type].n + '</span><span class="r ' + (x.st === 'won' || x.st === 'police' ? 'ok' : 'ng') + '">' + x.endTxt + '</span>' +
+      (x.capt && x.capt >= G.day ? '<button class="btn" data-a="interro" data-p="' + x.id + '" style="min-height:40px;margin-top:4px">実行役を聴取する<small>あと' + (x.capt - G.day + 1) + '日。組織の解明が進む</small></button>' : '') + '</li>').join('') + '</ul>' + (cl.length > 30 ? '<p class="hint">これより前の ' + (cl.length - 30) + ' 件は省いている。</p>' : '');
   }
   return h;
 }
@@ -249,7 +250,7 @@ function vTeam() {
         (idle ? btn('mrest', m.id, '休ませる') + btn('mtrain', m.id, '訓練させる') : m.task && m.task.k !== 'lend' ? btn('mcancel', m.id, '任務を取り消す') : '') + (m.inj ? '' : btn('mtalk', m.id, '話を聞く', '', !!m.talkW)) + '</div></div>';
     });
     const next = TEAM_DEF.find(t => !member(t.id));
-    if (next) h += '<p class="empty">別班での役職が上がると、班員が増える。</p>';
+    if (next) h += '<p class="empty">別班での役職が上がるか、章が進むと、班員が増える。</p>';
   } else if (tb === 'asset') {
     const act = G.assets.filter(a => a.stage === 3), cand = G.assets.filter(a => a.stage !== 3);
     h += '<p class="hint" style="margin-bottom:10px">協力者は、自分の分野の手がかりを内側から探れる。発掘、評価、醸成、獲得の順に進める。</p><h2 class="h3" style="margin-top:0">運用中</h2>';
@@ -285,11 +286,11 @@ function stageBar(d) { return '<div class="stage">' + STG.map((s, i) => '<i clas
 function vRec() {
   const tb = UI.recTab;
   let h = '<div class="ph"><h1>記録</h1></div><div class="seg six">' + [['log', '経過'], ['org', '組織'], ['cal', '暦'], ['gl', '用語'], ['how', '手引'], ['lib', '資料'], ['ed', '編集'], ['set', '設定']].map(x => '<button data-a="rectab" data-p="' + x[0] + '" class="' + (tb === x[0] ? 'on' : '') + '">' + x[1] + '</button>').join('') + '</div>';
-  if (tb === 'log') h += '<ul class="log">' + G.log.slice(0, 80).map(l => '<li class="' + l.k + '"><time>' + fmtDate(l.d) + ' ' + SLOTN[l.s] + '</time><span>' + l.t + '</span></li>').join('') + '</ul>';
+  if (tb === 'log') h += vChapBox() + '<ul class="log">' + G.log.slice(0, 80).map(l => '<li class="' + l.k + '"><time>' + fmtDate(l.d) + ' ' + SLOTN[l.s] + '</time><span>' + l.t + '</span></li>').join('') + '</ul>';
   else if (tb === 'org' && UI.orgK && G.orgs[UI.orgK]) h += vNet(UI.orgK);
   else if (tb === 'org') {
     Object.keys(ORGS).forEach(k => {
-      const o = ORGS[k], s = G.orgs[k]; if (o.hidden && !G.story.a) return;
+      const o = ORGS[k], s = G.orgs[k]; if (!orgShown(k)) return;
       const e = G.ed.orgs[k];
       h += '<div class="row"><div class="r1"><b>' + esc(e.n) + '</b><small>' + esc(e.kind) + '</small>' + (s.dead ? '<span class="st">無力化</span>' : '') + '</div><p>' + esc(e.d) + '</p>' +
         (o.hidden ? '' : '<div class="mini"><span>活動力</span>' + pips(s.str, 6, 'd') + '</div><div class="mini"><span>解明度</span>' + bar(s.know, 100) + '<span>' + s.know + '</span></div><div class="rb">' + btn('orgnet', k, '相関図を開く') + '</div>') + '</div>';
@@ -352,10 +353,6 @@ A.ot = () => actOvertime();
 A.party = () => actParty();
 A.leave = () => modal({ t: '有給休暇を取る', cls: 'omote', h: '<p>今日の残りの勤務時間が自由になる。疑われずに動ける。残り ' + G.co.leave + ' 日。</p><p class="hint">同じ週に二度取ると、少し怪しまれる。</p>', btns: [{ l: '休暇を届け出る', c: 'pri', f: () => actLeave() }, { l: 'やめる', c: 'lnk' }] });
 function caseCities() { const s = {}; activeCases().forEach(c => { if (c.city) s[c.city] = c.op; }); return s; }
-A.newbiz = () => {
-  const cc = caseCities();
-  modal({ t: '新規開拓', cls: 'omote', h: '<p>どこで商談を探すか。海外の商談ができれば、その都市へ出張できる。</p>', btns: [{ l: '国内<small>対人　成功率 ' + selfPct('hu', 4, 0) + '%</small>', f: () => actNewBiz('jp') }].concat(Object.keys(CITIES).map(k => ({ l: CITIES[k] + '<small>語学　成功率 ' + selfPct('la', 4, 0) + '%' + (cc[k] ? '　「' + cc[k] + '」の手がかりがある' : '') + '</small>', f: () => actNewBiz(k) }))).concat([{ l: '戻る', c: 'lnk' }]) });
-};
 A.trip = () => {
   const cc = caseCities(); const cities = [...new Set(G.co.deals.map(d => d.city).filter(c => c !== 'jp').concat(G.co.rank >= 2 ? Object.keys(cc) : []).concat(G.co.invs.map(v => INV_POOL[v.i].city).filter(c => c !== 'jp')))];
   if (!cities.length) return modal({ t: '出張に出る', cls: 'omote', h: '<p>出張の名目になる海外の商談がない。「新規開拓」で海外の引合いを作るか、課長から回ってくるのを待つ。</p>', btns: [{ l: '戻る' }] });

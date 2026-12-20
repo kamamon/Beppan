@@ -17,7 +17,7 @@ function eGrp(id, title, sub, body) { return '<details class="egrp" data-d="' + 
 function eSkills(base, r) { return Object.keys(SKN).map(k => eNum(SKN[k], base + '.' + k, 1, 10, r)).join(''); }
 const O_CITY = () => [['jp', '国内']].concat(Object.keys(CITIES).map(k => [k, CITIES[k]]));
 const O_TAG = () => Object.keys(TAGS).map(k => [k, TAGS[k]]);
-const O_ORG = () => Object.keys(ORGS).filter(k => !ORGS[k].hidden).map(k => [k, G ? orgN(k) : ORGS[k].n]);
+const O_ORG = () => Object.keys(ORGS).filter(k => !ORGS[k].hidden && (G ? orgOn(k) : (ORGS[k].ch || 1) === 1)).map(k => [k, G ? orgN(k) : ORGS[k].n]);
 const O_IDX = a => a.map((n, i) => [i, n]);
 
 /* 特別な書き込み */
@@ -63,7 +63,7 @@ const C_DIFF = [[-1, '易しい'], [0, '標準'], [1, '難しい'], [2, '至難'
 function defCustom() {
   return { coName: CO.name, dept: CO.dept, corank: 0, ev: 50, bprank: 0, trust: 40, funds: 150, threat: 30, sk: { an: 4, hu: 4, sv: 4, te: 3, la: 3, cb: 3, cv: 4 },
     team: { takami: true, ibuki: true, ushio: true, kogami: false, asahina: false }, gear: false, orgs: { ash: 4, verna: 4, rinne: 3, kurogane: 4, soukyu: 4, zero: 3 },
-    nCand: 3, maxActive: 3, pace: 1, span: 1, diff: 1, story: true, missions: true, first: '' };
+    nCand: 3, maxActive: 3, pace: 1, span: 1, diff: 1, story: true, missions: true, first: '', ch: 1 };
 }
 function applyCustom(c) {
   const co = G.co, bp = G.bp;
@@ -74,6 +74,7 @@ function applyCustom(c) {
   G.team = []; TEAM_DEF.forEach(t => { if (c.team[t.id]) addMember(t); });
   if (c.gear) GEAR.forEach(g => { G.gear[g.id] = 1; });
   for (const k in c.orgs) { G.orgs[k].str = c.orgs[k]; if (!c.orgs[k]) G.orgs[k].dead = 1; }
+  if (c.ch > 1) jumpChapter(+c.ch);
   const d = C_DIFF[c.diff][0];
   G.cfg = { nCand: c.nCand, maxActive: c.maxActive, paceLo: C_PACE[c.pace][0], paceHi: C_PACE[c.pace][1], spanAdj: C_SPAN[c.span][0], diffAdj: d, ambAdj: d > 0 ? 1 : 0, failAdj: d > 0 ? 2 : 0, evDecay: 4, story: !!c.story, missions: !!c.missions, label: 'カスタム' };
 }
@@ -85,16 +86,16 @@ function vSetup() {
     '<div class="formrow"><label>別班に来る前の経歴</label><div class="choice">' + BACKGROUNDS.map(b => '<button data-a="setbg" data-p="' + b.id + '" class="' + (s.bg === b.id ? 'on' : '') + '"><b>' + b.n + '</b><small>' + b.d + '　' + Object.keys(b.sk).map(k => SKN[k] + '+' + b.sk[k]).join('　') + '</small></button>').join('') + '</div></div>' +
     '<div class="formrow"><label>始め方</label><div class="choice three">' + [['std', '標準', '候補は3つ'], ['hard', '熟練', '候補は4つ。期限が短い'], ['custom', 'カスタム', '条件を自分で決める']].map(m => '<button data-a="setmode" data-p="' + m[0] + '" class="' + (s.mode === m[0] ? 'on' : '') + '"><b>' + m[1] + '</b><small>' + m[2] + '</small></button>').join('') + '</div></div>';
   if (s.mode === 'custom') {
-    const types = Object.keys(TYPES).filter(k => !TYPES[k].special);
+    const types = Object.keys(TYPES).filter(k => !TYPES[k].special && !TYPES[k].fam);
     h += '<div class="formrow"><label>カスタムスタートの条件</label>' +
       eGrp('c-co', '表の顔', '会社と役職', eTxt('会社の名前', 'coName', 12, 'S') + eTxt('部署', 'dept', 24, 'S', true) + eSel('役職', 'corank', O_IDX(CO_RANK), true, 'S') + eNum('社内評価', 'ev', 10, 95, 'S')) +
       eGrp('c-bp', '裏の顔', '別班での立場と資金', eSel('役職', 'bprank', O_IDX(BP_RANK), true, 'S') + eNum('別班の信頼', 'trust', 10, 95, 'S') + eNum('工作資金（万円）', 'funds', 0, 3000, 'S') + eChk('装備を全て持って始める', 'gear', 'S')) +
       eGrp('c-sk', '技能', '1〜10。経歴の補正は付かない', eSkills('sk', 'S')) +
       eGrp('c-tm', '班員', '最初からいる顔ぶれ', TEAM_DEF.map(t => eChk(t.n + '（' + t.role + '）', 'team.' + t.id, 'S')).join('')) +
-      eGrp('c-org', '敵対組織', '活動力 0〜6。0にすると登場しない', eNum('国家脅威度の初期値', 'threat', 0, 90, 'S') + Object.keys(ORGS).filter(k => !ORGS[k].hidden).map(k => eNum(ORGS[k].n, 'orgs.' + k, 0, 6, 'S')).join('')) +
+      eGrp('c-org', '敵対組織', '活動力 0〜6。0にすると登場しない', eNum('国家脅威度の初期値', 'threat', 0, 90, 'S') + Object.keys(ORGS).filter(k => !ORGS[k].hidden && (ORGS[k].ch || 1) === 1).map(k => eNum(ORGS[k].n, 'orgs.' + k, 0, 6, 'S')).join('')) +
       eGrp('c-rule', '規則', '案件の出方と難しさ', eSel('候補の数', 'nCand', [[3, '3つ'], [4, '4つ'], [5, '5つ']], true, 'S') + eSel('同時に抱える案件の上限', 'maxActive', [[1, '1件'], [2, '2件'], [3, '3件'], [4, '4件'], [5, '5件']], true, 'S') +
         eSel('案件の出る間隔', 'pace', C_PACE.map((x, i) => [i, x[2]]), true, 'S') + eSel('決行までの期限', 'span', C_SPAN.map((x, i) => [i, x[1]]), true, 'S') + eSel('手がかりの難しさ', 'diff', C_DIFF.map((x, i) => [i, x[1]]), true, 'S') +
-        eSel('最初の案件', 'first', [['', 'おまかせ']].concat(types.map(k => [k, TYPES[k].n])), false, 'S') + eChk('幻燈をめぐる物語を進める', 'story', 'S') + eChk('司令からの特命が届く', 'missions', 'S')) + '</div>';
+        eSel('始める章', 'ch', [1, 2, 3, 4, 5, 6].map(n => [n, '第' + KAN[n] + '章　' + (n === 1 ? ORGS.gento.n : CHAPTERS[n].n)]), true, 'S') + eSel('最初の案件', 'first', [['', 'おまかせ']].concat(types.map(k => [k, TYPES[k].n])), false, 'S') + eChk('幻燈をめぐる物語を進める', 'story', 'S') + eChk('司令からの特命が届く', 'missions', 'S')) + '</div>';
   }
   return h + '<button class="btn pri" data-a="start">着任する</button> <button class="lnk" data-a="totitle">戻る</button></div>';
 }
@@ -137,7 +138,7 @@ function vEdit() {
     h += '<h2 class="h3">協力者と候補</h2>' + G.assets.map((a, i) => { const b = 'assets.' + i + '.'; return eGrp('as-' + a.id, a.stage === 3 ? '「' + a.code + '」' : a.job, a.stage === 3 ? '運用中' : '候補', eXChk('運用中の協力者にする', 'astage', a.id, a.stage === 3) + (a.stage === 3 ? eTxt('呼び名', b + 'code', 8) : '') + eTxt('職業', b + 'job', 20, '', true) + eSel('分野', b + 'tag', O_TAG()) + eSel('動機', b + 'mot', Object.keys(MICE).map(k => [k, MICE[k]])) + eSel('効く近づき方', b + 'resp', Object.keys(RAS).map(k => [k, RAS[k].p])) + eSel('情報源としての信頼性', b + 'relb', ['A', 'B', 'C', 'D', 'E'].map(k => [k, k + '　' + SRC_NAME[k]])) + eNum('関係', b + 'rel', 0, 100) + eNum('露見の危険', b + 'risk', 0, 99) + eChk('敵が送り込んだ人間', b + 'double') + eChk('不審な点に気づいている', b + 'odd') + '<div class="rb">' + btn('edDel', 'asset|' + a.id, 'この人物を消す', '', false, 'danger') + '</div>'); }).join('') + '<div class="rb">' + btn('edAdd', 'asset', '協力者の候補を追加する') + '</div>';
     h += '<h2 class="h3">特命</h2>' + bp.missions.map(m => eGrp('mis-' + m.id, MISSIONS[m.k].n, 'あと' + (m.dl - G.day) + '日', eXNum('期限まで（日）', 'misdl', m.id, m.dl - G.day, 0, 365) + '<div class="rb">' + btn('edDel', 'mis|' + m.id, 'この特命を消す', '', false, 'danger') + '</div>')).join('') + '<div class="rb">' + btn('edAdd', 'mis', '特命を追加する') + '</div>';
   } else if (tb === 'org') {
-    h += eNum('国家脅威度', 'threat', 0, 99) + '<h2 class="h3">敵対組織<small>活動力0で無力化</small></h2>' + Object.keys(ORGS).map(k => { const b = 'ed.orgs.' + k + '.'; return eGrp('org-' + k, orgN(k), ORGS[k].hidden ? '物語の黒幕' : '活動力 ' + G.orgs[k].str, eTxt('名前', b + 'n', 20, '', true) + eTxt('種別', b + 'kind', 16) + eTxt('説明', b + 'd', 90, '', true) + (ORGS[k].hidden ? '' : eXNum('活動力', 'orgstr', k, G.orgs[k].str, 0, 6) + eNum('解明度', 'orgs.' + k + '.know', 0, 99) + '<h4>相関図</h4>' + netOf(k).map((nd, i) => eSel(NET_ROLES[nd.r].n + '「' + nd.n + '」', 'orgs.' + k + '.net.' + i + '.st', [[0, '不明'], [1, '存在を把握'], [2, '身元を特定']], true) + eChk(NET_ROLES[nd.r].n + 'を押さえた', 'orgs.' + k + '.net.' + i + '.out')).join(''))); }).join('');
+    h += eNum('国家脅威度', 'threat', 0, 99) + '<h2 class="h3">章</h2><p class="hint">いまは' + esc(chapTitle(chNow())) + '。章を進めると、新しい相手、班員、地域が加わる。</p>' + (chNow() < CH_MAX ? '<div class="rb">' + btn('edAdd', 'chapter', '次の章を始める') + '</div>' : '') + '<h2 class="h3">敵対組織<small>活動力0で無力化</small></h2>' + Object.keys(ORGS).filter(orgOn).map(k => { const b = 'ed.orgs.' + k + '.'; return eGrp('org-' + k, orgN(k), ORGS[k].hidden ? '物語の黒幕' : '活動力 ' + G.orgs[k].str, eTxt('名前', b + 'n', 20, '', true) + eTxt('種別', b + 'kind', 16) + eTxt('説明', b + 'd', 90, '', true) + (ORGS[k].hidden ? '' : eXNum('活動力', 'orgstr', k, G.orgs[k].str, 0, 6) + eNum('解明度', 'orgs.' + k + '.know', 0, 99) + '<h4>相関図</h4>' + netOf(k).map((nd, i) => eSel(NET_ROLES[nd.r].n + '「' + nd.n + '」', 'orgs.' + k + '.net.' + i + '.st', [[0, '不明'], [1, '存在を把握'], [2, '身元を特定']], true) + eChk(NET_ROLES[nd.r].n + 'を押さえた', 'orgs.' + k + '.net.' + i + '.out')).join(''))); }).join('');
   } else if (tb === 'case') {
     const act = G.cases.map((c, i) => ({ c, i })).filter(x => x.c.st === 'active');
     if (!act.length) h += '<p class="empty">進行中の案件はない。</p>';
@@ -175,6 +176,7 @@ A.edDel = p => {
 A.edAdd = p => {
   const done = () => { save(); render(); toast('追加した'); };
   if (p === 'deal') { G.co.deals.push(mkDeal()); done(); }
+  else if (p === 'chapter') { jumpChapter(chNow() + 1); done(); }
   else if (p === 'client') { const g = pick(GOODS); G.co.clients.push({ id: ++G.co.clseq, n: pick(CLIENTS[g.tag].jp), city: 'jp', tag: g.tag, rel: 50, risk: 0, cr: true, cr2: false, front: null, fk: false, cnt: 1 }); done(); }
   else if (p === 'asset') { mkCand(pick(Object.keys(TAGS))); done(); }
   else if (p === 'inv') { const pool = INV_POOL.map((_, i) => i).filter(i => !G.co.invs.some(x => x.i === i)); if (pool.length) { invStart(pick(pool)); done(); } else toast('これ以上は出資できない'); }
@@ -182,7 +184,7 @@ A.edAdd = p => {
   else if (p === 'mis') modal({ t: '特命を追加する', cls: 'ura', h: '<p class="hint">加える特命を選ぶ。</p>', btns: Object.keys(MISSIONS).filter(k => !MISSIONS[k].asset).map(k => ({ l: MISSIONS[k].n, f: () => { addMission(k); done(); } })).concat([{ l: '戻る', c: 'lnk' }]) });
   else if (p === 'case') modal({
     t: '案件を追加する', cls: 'ura', h: '<p class="hint">脅威の種類を選ぶ。組織は、その種類を扱うものから自動で決まる。</p>',
-    btns: Object.keys(TYPES).map(k => ({ l: TYPES[k].n, f: () => { let org = 'gento'; if (!TYPES[k].special) { const ks = Object.keys(ORGS).filter(o => !ORGS[o].hidden && ORGS[o].types.includes(k)); const alive = ks.filter(o => G.orgs[o].str > 0); org = pick(alive.length ? alive : ks); } genCase({ type: k, org }); done(); } })).concat([{ l: '戻る', c: 'lnk' }])
+    btns: Object.keys(TYPES).filter(k => !TYPES[k].fam).map(k => ({ l: TYPES[k].n, f: () => { let org = TYPES[k].fin > 1 ? CHAPTERS[TYPES[k].fin].org : 'gento'; if (!TYPES[k].special) { const ks = Object.keys(ORGS).filter(o => !ORGS[o].hidden && ORGS[o].types.includes(k)); const alive = ks.filter(o => G.orgs[o].str > 0); org = pick(alive.length ? alive : ks); } genCase({ type: TYPES[k].special ? k : varPick(k), org }); done(); } })).concat([{ l: '戻る', c: 'lnk' }])
   });
 };
 

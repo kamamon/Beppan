@@ -3,8 +3,8 @@
 
 function pickOrg() {
   const ac = activeCases().filter(c => !ORGS[c.org].hidden); if (ac.length) return pick(ac).org;
-  const keys = Object.keys(ORGS).filter(k => !ORGS[k].hidden && G.orgs[k].str > 0);
-  return keys.length ? pick(keys) : pick(Object.keys(ORGS).filter(k => !ORGS[k].hidden));
+  const keys = liveOrgs();
+  return keys.length ? pick(keys) : pick(Object.keys(ORGS).filter(k => !ORGS[k].hidden && orgOn(k)));
 }
 /* 組織の解明を進める。全容が明らかになったら無力化する */
 function orgKnow(k, v) {
@@ -38,7 +38,7 @@ function opsDay() {
     if (bp.missions.filter(m => m.k !== 'exfil').length < 2) {
       const ks = Object.keys(MISSIONS).filter(k => !MISSIONS[k].asset && !bp.missions.some(m => m.k === k) && !(MISSIONS[k].once && bp.safe));
       if (ks.length) {
-        const m = addMission(pick(ks)), M = MISSIONS[m.k];
+        const m = addMission(wpick(ks, k => (MISSIONS[k].gen ? 1 : 4))), M = MISSIONS[m.k];
         Q.push({ t: '司令からの特命', cls: 'ura', h: '<p class="stampline">' + M.n + '</p><p>' + M.d + '</p><p>期限は' + fmtDate(m.dl) + 'まで。「案件」の画面から実行する。</p>' });
         logAdd('特命：' + M.n, 'ura');
       }
@@ -48,7 +48,7 @@ function opsDay() {
 function actMission(id) {
   const m = G.bp.missions.find(x => x.id === +id); if (!m) return; const M = MISSIONS[m.k]; skipWork();
   const a = m.aid ? assetById(m.aid) : null;
-  const cfg = { type: M.sc, name: M.n, title: a ? '協力者「' + a.code + '」' : '特命', base: 3 + G.cfg.diffAdj + expPen() + (m.k === 'escort' || m.k === 'exfil' ? 1 : 0) };
+  const cfg = { type: M.sc, name: M.n, title: a ? '協力者「' + a.code + '」' : '特命', base: 3 + G.cfg.diffAdj + expPen() + (M.sc === 'escort' || M.sc === 'exfil' ? 1 : 0) };
   if (m.k === 'cache') { cfg.pv = '尾行がないことを確かめてから、隠し場所へ向かう。'; cfg.noCtx = 1; }
   startScene(cfg, (g, det) => {
     ch({ sta: -16, str: g > 0 ? 2 : 6, exp: (det || 0) * 2 + 1 });
@@ -56,7 +56,7 @@ function actMission(id) {
     const e = g >= 1 ? M.ok : M.ng; let h = '<p>' + (g >= 1 ? M.okT : M.ngT) + '</p>'; const f = {};
     ['trust', 'threat', 'exp', 'funds'].forEach(k => { if (e[k]) f[k] = g === 1 ? Math.round(e[k] / 2) : e[k]; });
     if (g === 3) f.trust = (f.trust || 0) + 1;
-    ch(f); if (g >= 2 && m.k === 'coast') favGain('jcg', 1); if (g >= 2 && m.k === 'liaison') favGain('mofa', 1);
+    ch(f); if (g >= 2 && M.sc === 'coast') favGain('jcg', 1); if (g >= 2 && M.sc === 'liaison') favGain('mofa', 1);
     if (e.know) h += orgKnow(pickOrg(), g === 1 ? Math.round(e.know / 2) : e.know + (g === 3 ? 4 : 0));
     if (e.intel && g >= 2) { const ac = activeCases().filter(c => c.leads[0].done); if (ac.length) { const c = pick(ac); sureIntel(c, '友好機関の資料'); h += '<p>「' + c.op + '」について、裏づけの取れた情報が一件加わった。</p>'; } }
     if (e.safe && g >= 1) { G.bp.safe = 1; h += '<p>これからは、現場に出ない日の露見度の下がり方が倍になる。</p>'; }
